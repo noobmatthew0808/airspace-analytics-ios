@@ -6,6 +6,15 @@ struct RadarView: View {
     let analytics:String
     @Environment(\.scenePhase) private var phase
     @State private var camera:MapCameraPosition = .automatic
+    @State private var cameraRegion:MKCoordinateRegion?
+    @AppStorage("radarCamera") private var cameraData=Data()
+    @AppStorage("currentQuickFilter") private var quickData=Data()
+    @AppStorage("unknownAircraftTypes") private var unknownData=Data()
+    @State private var checkedAircraft=Set<String>()
+    @State private var lastPollTime:Double?
+    @State private var backfillActive=false
+    @State private var showUnknown=false
+    @State private var backfillTask:Task<Void,Never>?
     @State private var planes:[Aircraft]=[]
     @State private var receiver:CLLocationCoordinate2D?
     @State private var selected:String?
@@ -50,6 +59,7 @@ struct RadarView: View {
         advancedMatchers=advanced.filter{$0.enabled}.compactMap{try? $0.compiled()}
         if let data=try? JSONEncoder().encode(advanced){advancedData=data}
     }
+    private var unknownTypes:[UnknownAircraftType] {(try? JSONDecoder().decode([UnknownAircraftType].self,from:unknownData)) ?? []}
     private var presets:[NamedQuickFilter] {(try? JSONDecoder().decode([NamedQuickFilter].self,from:presetData)) ?? []}
     private var style:MapStyle {switch mapStyle {case "Satellite":return .imagery;case "Hybrid":return .hybrid;default:return .standard(elevation:.flat,emphasis:.muted,pointsOfInterest:.excludingAll,showsTraffic:false)}}
     private func setPresets(_ list:[NamedQuickFilter]){if let data=try? JSONEncoder().encode(list){presetData=data}}
@@ -93,6 +103,13 @@ struct RadarView: View {
                     }
                 }
             }.mapStyle(style)
+             .onMapCameraChange(frequency:.onEnd){context in
+                cameraRegion=context.region
+                if camera.positionedByUser && following {following=false}
+                let r=context.region
+                let saved=SavedCamera(server:base,lat:r.center.latitude,lon:r.center.longitude,latDelta:r.span.latitudeDelta,lonDelta:r.span.longitudeDelta)
+                if saved.valid,let data=try? JSONEncoder().encode(saved){cameraData=data}
+             }
             VStack(spacing:8) {
                 HStack {
                     VStack(alignment:.leading,spacing:3) {
@@ -105,6 +122,7 @@ struct RadarView: View {
                     Button {if let receiver {recenter(receiver)}} label:{Image(systemName:"location").font(.title2)}
                 }.skyCard()
                 if let error {ErrorCard(message:error)}
+                if filter.active || !advancedMatchers.isEmpty {HStack{Text("\(matchCount) matching").font(.caption);Spacer();Button("Clear"){filter=MapFilter();for i in advanced.indices{advanced[i].enabled=false};updateAdvanced()}.font(.caption)}.skyCard()}
                 Spacer()
                 if let a=active {
                     VStack(alignment:.leading,spacing:8) {
@@ -154,6 +172,7 @@ struct RadarView: View {
                         Button("Save current filter"){let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{return};setPresets(presets+[NamedQuickFilter(name:name,filter:filter)]);presetName=""}.disabled(presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
                     Button("Advanced rule filters"){showFilters=false;showAdvanced=true}
+                    Button("Unrecognised aircraft types (\(unknownTypes.count))"){showFilters=false;showUnknown=true}
                     Button("Reset quick filters"){filter=MapFilter()}
                 }.navigationTitle("Map filters").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){showFilters=false}}}
             }.presentationDetents([.medium,.large])
@@ -181,7 +200,16 @@ struct RadarView: View {
                 }.navigationTitle(active?.title ?? "Aircraft").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){expanded=false}}}
             }.presentationDetents([.medium,.large])
         }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
-         .onAppear{advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced()}
+         .onAppear{
+            advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced()
+            filter=(try? JSONDecoder().decode(MapFilter.self,from:quickData)) ?? MapFilter()
+            if let saved=try? JSONDecoder().decode(SavedCamera.self,from:cameraData),saved.server==base,saved.valid {
+                let r=MKCoordinateRegion(center:.init(latitude:saved.lat,longitude:saved.lon),span:.init(latitudeDelta:saved.latDelta,longitudeDelta:saved.lonDelta));cameraRegion=r;camera = .region(r)
+            }
+         }
+         .onChange(of:filter){_,value in if let data=try? JSONEncoder().encode(value){quickData=data}}
+         .onDisappear{backfillTask?.cancel();backfillTask=nil}
+         .sheet(isPresented:$showUnknown){NavigationStack{List{ForEach(unknownTypes){t in VStack(alignment:.leading){Text(t.type).font(.headline);Text([t.description,t.category,"\(t.count) seen"].compactMap{$0}.joined(separator:" · ")).font(.caption)}};Button("Clear list",role:.destructive){unknownData=Data();checkedAircraft=[]}}.navigationTitle("Unknown types").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){showUnknown=false}}}}
          .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
          .sheet(isPresented:$showLayers) {
             NavigationStack {
@@ -207,7 +235,7 @@ struct RadarView: View {
          .task(id:selected ?? "") {metadata=[:];photo=nil;photoRequested=false;if let a=active,a.validHex {await fetchMetadata(a);await fetchPhoto(a)}}
          .task(id:base+"|"+String(describing:phase)+"|"+String(advancedMatchers.count)+"|"+labelFields) {if phase == .active {await pollRoutes()}}
          .task(id:base+"|"+String(describing:phase)) { if phase == .active {await poll()} }
-         .task(id:selected) {trace=[];if let id=selected, id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil {await loadTrace(id)}}
+         .task(id:selected) {trace=selected.flatMap{liveTrails[$0]} ?? [];if let id=selected, id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil {await loadTrace(id)}}
     }
     private func mapLabel(_ a:Aircraft)->String {
         let f=Set(labelFields.split(separator:",").map(String.init))
@@ -252,12 +280,13 @@ struct RadarView: View {
     }
     private func select(_ a:Aircraft,_ follow:Bool) {selected=a.id;following=follow;if follow,let c=coord(a){recenter(c)}}
     private func recenter(_ c:CLLocationCoordinate2D) {camera = .region(MKCoordinateRegion(center:c,latitudinalMeters:120000,longitudinalMeters:120000))}
+    private func followPosition(_ c:CLLocationCoordinate2D){if let r=cameraRegion{camera = .region(MKCoordinateRegion(center:c,span:r.span))}else{recenter(c)}}
     private func poll() async {
         guard !base.isEmpty else {error="Configure your local tar1090 address in More.";return}
         var delay=1.0
         if let info=try? await LocalAPI.shared.json(base,"/data/receiver.json"),!Task.isCancelled {
             delay=min(10,max(0.5,(number(info["refresh"]) ?? 1000)/1000))
-            if let lat=number(info["lat"]),let lon=number(info["lon"]),(-90...90).contains(lat),(-180...180).contains(lon) {let c=CLLocationCoordinate2D(latitude:lat,longitude:lon);if receiver==nil{recenter(c)};receiver=c}
+            if let lat=number(info["lat"]),let lon=number(info["lon"]),(-90...90).contains(lat),(-180...180).contains(lon) {let c=CLLocationCoordinate2D(latitude:lat,longitude:lon);if receiver==nil && cameraRegion==nil{recenter(c)};receiver=c}
         }
         while !Task.isCancelled {
             do {
@@ -266,21 +295,56 @@ struct RadarView: View {
                 guard let rows=obj["aircraft"] as? [[String:Any]] else {throw LANError.badPayload}
                 var unique:[String:Aircraft]=[:]
                 rows.compactMap(Aircraft.init).forEach {unique[$0.id]=$0}
-                planes=unique.values.sorted{$0.id<$1.id};last=Date();error=nil
+                planes=unique.values.sorted{$0.id<$1.id}
                 let now=number(obj["now"]) ?? Date().timeIntervalSince1970
+                last=Date(timeIntervalSince1970:now)
+                error=Date().timeIntervalSince1970-now>90 ? "Receiver snapshot is stale.":nil
+                recordUnknownTypes(planes)
+                let previous=lastPollTime;lastPollTime=now
+                if trailSeconds>0 && !backfillActive && (previous==nil || now-(previous ?? now)>15) {
+                    let from=max(previous ?? now-trailSeconds,now-trailSeconds)
+                    backfillTask=Task{await backfill(from:from,to:now)}
+                }
                 var next:[String:[TracePoint]]=[:]
                 for a in planes {
                     guard let lat=a.lat,let lon=a.lon,(number(a.raw["seen_pos"]) ?? 0)<60,trailSeconds>0 else{continue}
                     let t=now-(number(a.raw["seen_pos"]) ?? 0)
                     var points=(liveTrails[a.id] ?? []).filter{$0.time>=now-trailSeconds}
-                    if let last=points.last,t-last.time>60 {points=[]}
+                    if let last=points.last,t-last.time>600 {points=[]}
                     if points.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true {points.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
                     next[a.id]=Array(points.suffix(240))
                 }
                 liveTrails=next
-                if following,let a=active,let c=coord(a){recenter(c)}
+                if let a=active,let lat=a.lat,let lon=a.lon {
+                    let t=now-(number(a.raw["seen_pos"]) ?? 0)
+                    if trace.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true{trace.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
+                    if following{followPosition(.init(latitude:lat,longitude:lon))}
+                }
             } catch {if Task.isCancelled{return};self.error="Receiver unavailable · \(error.localizedDescription)"}
             do {try await Task.sleep(for:.seconds(error == nil ? delay : max(5,delay)))} catch {return}
+        }
+    }
+    private func recordUnknownTypes(_ list:[Aircraft]){
+        var records=unknownTypes,changed=false
+        for a in list where checkedAircraft.insert(a.id).inserted {
+            guard let type=a.type?.uppercased(),AircraftIcons.exact[type]==nil,!AircraftIcons.prefixes.contains(where:{type.hasPrefix($0.0)}) else{continue}
+            if let i=records.firstIndex(where:{$0.type==type}){records[i].count+=1}
+            else{records.append(UnknownAircraftType(type:type,description:string(a.raw["desc"]),category:string(a.raw["category"]),count:1))}
+            changed=true
+        }
+        if changed,let data=try? JSONEncoder().encode(Array(records.sorted{$0.type<$1.type}.prefix(1000))){unknownData=data}
+    }
+    private func backfill(from:Double,to:Double) async {
+        guard !backfillActive else{return};backfillActive=true;defer{backfillActive=false}
+        guard let index=try? await LocalAPI.shared.json(base,"/chunks/chunks.json"),!Task.isCancelled else{return}
+        let names=ChunkHistory.candidates(index,from:from)
+        let allowed=Set(planes.map(\.id))
+        for name in names.suffix(5) {
+            if Task.isCancelled{return}
+            guard let data=try? await LocalAPI.shared.json(base,"/chunks/"+name),!Task.isCancelled else{continue}
+            for (id,pts) in ChunkHistory.points(data,from:from,to:to,allowed:allowed){
+                liveTrails[id]=ChunkHistory.merged(liveTrails[id] ?? [],pts,cutoff:(lastPollTime ?? to)-trailSeconds)
+            }
         }
     }
     private func loadTrace(_ id:String) async {
@@ -290,7 +354,7 @@ struct RadarView: View {
             async let r=try? LocalAPI.shared.json(base,prefix+"recent_"+id+".json")
             let (full,recent)=await(f,r)
             if Task.isCancelled || selected != id{return}
-            if full != nil || recent != nil {trace=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]))}
+            if full != nil || recent != nil {let server=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]));let end=server.last?.time ?? 0;trace=server+trace.filter{$0.time>end}}
             do {try await Task.sleep(for:.seconds(10))} catch {return}
         }
     }

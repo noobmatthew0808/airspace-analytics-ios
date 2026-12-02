@@ -62,6 +62,14 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(3000),point(3010)]).map(\.time),[3000,3010])
         XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(20,true),point(30)]).map(\.time),[20,30])
     }
+    func testChunkBackfill() {
+        let index:[String:Any]=["chunks":["chunk_100000.gz","chunk_200000.gz","current_small.gz","../bad"]]
+        XCTAssertEqual(ChunkHistory.candidates(index,from:150),["chunk_200000.gz","current_small.gz"])
+        let snapshot:[String:Any]=["files":[["now":200,"aircraft":[["abc123",10000,200,90,51,0,3,"adsb"],["bad",0,0,0,51,0,0]]]]]
+        let result=ChunkHistory.points(snapshot,from:190,to:200,allowed:["abc123"])
+        XCTAssertEqual(result["abc123"]?.first?.time,197)
+        XCTAssertEqual(ChunkHistory.merged(result["abc123"] ?? [],result["abc123"] ?? [],cutoff:190).count,1)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

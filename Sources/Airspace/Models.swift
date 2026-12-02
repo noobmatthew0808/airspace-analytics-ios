@@ -172,3 +172,48 @@ enum Geo {
         return (q/rad,(t/rad+540).truncatingRemainder(dividingBy:360)-180)
     }
 }
+
+struct SavedCamera:Codable {
+    let server:String
+    let lat:Double,lon:Double,latDelta:Double,lonDelta:Double
+    var valid:Bool {(-90...90).contains(lat) && (-180...180).contains(lon) && latDelta>0 && lonDelta>0 && latDelta<=180 && lonDelta<=360}
+}
+struct UnknownAircraftType:Codable,Identifiable {
+    var id:String {type}
+    let type:String
+    var description:String?
+    var category:String?
+    var count:Int
+}
+enum ChunkHistory {
+    static func candidates(_ object:[String:Any],from:Double)->[String] {
+        let refs=object["chunks"] as? [String] ?? []
+        return refs.filter{n in
+            if ["current_large.gz","current_small.gz"].contains(n){return true}
+            guard n.range(of:"^chunk_[0-9]+\\.gz$",options:.regularExpression) != nil,
+                  let ms=Double(n.dropFirst(6).dropLast(3)) else{return false}
+            return ms/1000>=from
+        }
+    }
+    static func points(_ object:[String:Any],from:Double,to:Double,allowed:Set<String>)->[String:[TracePoint]] {
+        var result:[String:[TracePoint]]=[:]
+        for snapshot in object["files"] as? [[String:Any]] ?? [] {
+            guard let now=number(snapshot["now"]) else{continue}
+            for row in snapshot["aircraft"] as? [[Any]] ?? [] {
+                guard row.count>=7,let hex=string(row[0])?.lowercased(),allowed.contains(hex),let lat=number(row[4]),let lon=number(row[5]),(-90...90).contains(lat),(-180...180).contains(lon) else{continue}
+                let t=now-(number(row[6]) ?? 0)
+                guard t>=from,t<to else{continue}
+                result[hex,default:[]].append(TracePoint(time:t,lat:lat,lon:lon,altitude:number(row[1]),ground:string(row[1])=="ground",newLeg:false))
+            }
+        }
+        return result
+    }
+    static func merged(_ old:[TracePoint],_ new:[TracePoint],cutoff:Double)->[TracePoint] {
+        var out:[TracePoint]=[]
+        for p in (old+new).sorted(by:{$0.time<$1.time}) where p.time>=cutoff {
+            if let last=out.last,p.time-last.time<0.5 || (last.lat==p.lat && last.lon==p.lon){continue}
+            out.append(p)
+        }
+        return Array(out.suffix(300))
+    }
+}
