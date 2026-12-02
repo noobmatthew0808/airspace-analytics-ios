@@ -39,6 +39,29 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(Int((g*255).rounded()),238)
         XCTAssertEqual(Int((b*255).rounded()),43)
     }
+    func testOriginalMapFilterSemantics() throws {
+        let a=try XCTUnwrap(Aircraft(["hex":"4ab123","flight":"SAS123","r":"SE-ROA","t":"A20N","alt_baro":36000]))
+        let h=try XCTUnwrap(Aircraft(["hex":"4ac001","flight":"SWEPOL1","t":"EC35","alt_baro":1500]))
+        let m=try XCTUnwrap(Aircraft(["hex":"4a8001","t":"JAS39","alt_baro":12000,"dbFlags":1]))
+        let g=try XCTUnwrap(Aircraft(["hex":"4ab999","t":"B738","alt_baro":"ground"]))
+        let e=try XCTUnwrap(Aircraft(["hex":"400001","t":"C172","alt_baro":2000,"squawk":"7700"]))
+        XCTAssertFalse(MapFilter().active)
+        for plane in [a,h,m,g,e] {XCTAssertTrue(MapFilter().matches(plane))}
+        var f=MapFilter(kinds:[.airliner,.helicopter])
+        XCTAssertTrue(f.matches(a));XCTAssertTrue(f.matches(h));XCTAssertFalse(f.matches(e))
+        f.flags=[.military];XCTAssertFalse(f.matches(h));XCTAssertFalse(f.matches(m))
+        XCTAssertTrue(MapFilter(flags:[.military]).matches(m))
+        XCTAssertTrue(MapFilter(flags:[.emergency]).matches(e))
+        XCTAssertTrue(MapFilter(maxFt:5000).matches(g));XCTAssertTrue(MapFilter(maxFt:5000).matches(h));XCTAssertFalse(MapFilter(maxFt:5000).matches(a))
+        XCTAssertTrue(MapFilter(minFt:10000).matches(a));XCTAssertFalse(MapFilter(minFt:10000).matches(g))
+        XCTAssertTrue(MapFilter(text:"sas a20n").matches(a));XCTAssertFalse(MapFilter(text:"sas b738").matches(a))
+    }
+    func testCurrentLegSplitting() {
+        func point(_ t:Double,_ newLeg:Bool=false)->TracePoint {TracePoint(time:t,lat:51,lon:0,altitude:30000,ground:false,newLeg:newLeg)}
+        XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(20)]).count,3)
+        XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(3000),point(3010)]).map(\.time),[3000,3010])
+        XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(20,true),point(30)]).map(\.time),[20,30])
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

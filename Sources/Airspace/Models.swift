@@ -113,3 +113,48 @@ struct Analytics: Decodable {
     struct Coverage: Decodable {let sample_ratio:Double}
     let total:Double, unique_aircraft:Int, estimated_flights:Int, observations:Int, series:[Point], breakdowns:[String:[Breakdown]], coverage:Coverage
 }
+
+enum AircraftKind: String, CaseIterable, Codable {
+    case airliner="Airliners", regional="Regional jets", turboprop="Turboprops", bizjet="Business jets", light="Light aircraft", helicopter="Helicopters", fighter="Fighters", glider="Gliders & balloons", drone="Drones", other="Unknown type"
+    var icons:Set<String> {
+        switch self {
+        case .airliner:return ["jet_narrow","jet_wide","jet_quad"]
+        case .regional:return ["jet_regional"]
+        case .turboprop:return ["turboprop"]
+        case .bizjet:return ["bizjet"]
+        case .light:return ["light"]
+        case .helicopter:return ["helicopter"]
+        case .fighter:return ["fighter"]
+        case .glider:return ["glider","balloon"]
+        case .drone:return ["drone"]
+        case .other:return ["generic"]
+        }
+    }
+}
+enum AircraftFlag: String, CaseIterable, Codable {
+    case military="Military", interesting="Interesting", emergency="Emergency"
+    func matches(_ a:Aircraft)->Bool {switch self {case .military:return a.military;case .interesting:return a.flags & 2 != 0;case .emergency:return a.emergency}}
+}
+struct MapFilter: Codable, Equatable {
+    var kinds:Set<AircraftKind>=[]
+    var flags:Set<AircraftFlag>=[]
+    var minFt:Double=0
+    var maxFt:Double=45000
+    var text=""
+    var active:Bool {!kinds.isEmpty || !flags.isEmpty || minFt>0 || maxFt<45000 || !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty}
+    func matches(_ a:Aircraft)->Bool {
+        if !kinds.isEmpty && !kinds.contains(where:{$0.icons.contains(a.icon)}) {return false}
+        if !flags.isEmpty && !flags.contains(where:{$0.matches(a)}) {return false}
+        if minFt>0 || maxFt<45000 {
+            guard let alt=a.ground ? 0 : a.altitude,alt>=minFt,maxFt>=45000 || alt<=maxFt else {return false}
+        }
+        return a.matches(text)
+    }
+}
+extension TracePoint {
+    static func currentLeg(_ points:[TracePoint])->[TracePoint] {
+        guard points.count>1 else{return points}
+        for i in (1..<points.count).reversed() where points[i].newLeg || points[i].time-points[i-1].time>600 {return Array(points[i...])}
+        return points
+    }
+}

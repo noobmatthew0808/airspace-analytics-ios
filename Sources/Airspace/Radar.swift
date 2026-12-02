@@ -12,15 +12,18 @@ struct RadarView: View {
     @State private var trace:[TracePoint]=[]
     @State private var last:Date?
     @State private var error:String?
-    @State private var filter=""
-    @State private var military=false
-    @State private var emergency=false
+    @State private var filter=MapFilter()
+    @AppStorage("dimFiltered") private var dimFiltered=false
+    @AppStorage("iconScale") private var iconScale=1.0
     @State private var showGroundObjects=false
     @State private var showFilters=false
     @State private var satellite=false
     @State private var labels=true
     @State private var expanded=false
-    private var visible:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (showGroundObjects || !$0.nonAircraft) && $0.matches(filter) && (!military || $0.military) && (!emergency || $0.emergency) }}
+    private var positioned:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (number($0.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !$0.nonAircraft) }}
+    private var visible:[Aircraft] {positioned.filter {dimFiltered || filter.matches($0)}}
+    private var matchCount:Int {positioned.filter{filter.matches($0)}.count}
+    private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
     private var active:Aircraft? {planes.first{$0.id==selected}}
     private func coord(_ a:Aircraft)->CLLocationCoordinate2D? {guard let lat=a.lat,let lon=a.lon else{return nil};return .init(latitude:lat,longitude:lon)}
     var body:some View {
@@ -30,11 +33,11 @@ struct RadarView: View {
                     Annotation("Receiver",coordinate:receiver) {Image(systemName:"antenna.radiowaves.left.and.right").padding(7).background(SkyColors.card,in:Circle())}
                     ForEach([20,50,100],id:\.self){ km in MapCircle(center:receiver,radius:Double(km)*1000).stroke(SkyColors.dim.opacity(0.45),lineWidth:1)}
                 }
-                ForEach(Array(trace.indices.dropFirst()),id:\.self) { i in
-                    let a=trace[i-1],b=trace[i]
-                    if !b.newLeg && b.time-a.time < 600 {
+                ForEach(Array(leg.indices.dropFirst()),id:\.self) { i in
+                    let a=leg[i-1],b=leg[i]
+                    if !b.newLeg && b.time-a.time <= 600 {
                         MapPolyline(coordinates:[.init(latitude:a.lat,longitude:a.lon),.init(latitude:b.lat,longitude:b.lon)])
-                            .stroke(SkyColors.altitude(b.altitude,b.ground),lineWidth:3)
+                            .stroke(SkyColors.altitude(a.altitude,a.ground),style:StrokeStyle(lineWidth:3,dash:b.time-a.time>60 ? [3,5] : []))
                     }
                 }
                 ForEach(visible) { a in
@@ -42,11 +45,11 @@ struct RadarView: View {
                         Annotation("",coordinate:c,anchor:.center) {
                             VStack(spacing:1) {
                                 Image("ac_"+a.icon).renderingMode(.template).resizable().scaledToFit()
-                                    .frame(width:28*CGFloat(AircraftIcons.scales[a.icon] ?? 1),height:28*CGFloat(AircraftIcons.scales[a.icon] ?? 1))
-                                    .foregroundStyle(SkyColors.altitude(a.altitude,a.ground))
+                                    .frame(width:28*CGFloat(iconScale*(AircraftIcons.scales[a.icon] ?? 1)),height:28*CGFloat(iconScale*(AircraftIcons.scales[a.icon] ?? 1)))
+                                    .foregroundStyle(filter.matches(a) ? SkyColors.altitude(a.altitude,a.ground) : SkyColors.dim.opacity(0.45))
                                     .rotationEffect(.degrees(a.heading)).padding(3)
                                     .background(a.id==selected ? SkyColors.selected : .clear,in:Circle())
-                                if labels {Text(a.title).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(.white).padding(2).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:3))}
+                                if labels && filter.matches(a) {Text(a.title).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(.white).padding(2).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:3))}
                             }.onTapGesture { select(a,false) }.onLongPressGesture {select(a,true)}
                             .accessibilityLabel(a.title+" "+a.altitudeText)
                         }
@@ -56,11 +59,11 @@ struct RadarView: View {
             VStack(spacing:8) {
                 HStack {
                     VStack(alignment:.leading,spacing:3) {
-                        Text("\(visible.count) / \(planes.count) aircraft").font(.headline)
+                        Text("\(matchCount) / \(planes.count) aircraft").font(.headline)
                         if let last {Text("Updated \(last.formatted(date:.omitted,time:.standard))").font(.caption2).foregroundStyle(SkyColors.dim)}
                     }
                     Spacer()
-                    Button {showFilters=true} label:{Image(systemName:"line.3.horizontal.decrease.circle").font(.title2)}
+                    Button {showFilters=true} label:{Image(systemName:filter.active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title2)}
                     Button {satellite.toggle()} label:{Image(systemName:"square.3.layers.3d").font(.title2)}
                     Button {if let receiver {recenter(receiver)}} label:{Image(systemName:"location").font(.title2)}
                 }.skyCard()
@@ -82,12 +85,31 @@ struct RadarView: View {
         }.sheet(isPresented:$showFilters) {
             NavigationStack {
                 Form {
-                    TextField("Callsign, registration, hex, type",text:$filter)
-                    Toggle("Military only",isOn:$military)
-                    Toggle("Emergency only",isOn:$emergency)
-                    Toggle("Show non-aircraft",isOn:$showGroundObjects)
-                    Toggle("Aircraft labels",isOn:$labels)
-                    Button("Reset filters"){filter="";military=false;emergency=false;showGroundObjects=false;labels=true}
+                    Section("Search") {TextField("Callsign, registration, hex, type",text:$filter.text).autocorrectionDisabled().textInputAutocapitalization(.characters)}
+                    Section("Aircraft kinds") {
+                        ForEach(AircraftKind.allCases,id:\.self) {kind in
+                            Toggle(kind.rawValue,isOn:Binding(get:{filter.kinds.contains(kind)},set:{on in if on {filter.kinds.insert(kind)} else {filter.kinds.remove(kind)}}))
+                        }
+                    }
+                    Section("Flags") {
+                        ForEach(AircraftFlag.allCases,id:\.self) {flag in
+                            Toggle(flag.rawValue,isOn:Binding(get:{filter.flags.contains(flag)},set:{on in if on {filter.flags.insert(flag)} else {filter.flags.remove(flag)}}))
+                        }
+                    }
+                    Section("Altitude") {
+                        Text("Minimum: \(Int(filter.minFt)) ft")
+                        Slider(value:$filter.minFt,in:0...45000,step:1000).onChange(of:filter.minFt){_,v in if v>filter.maxFt {filter.maxFt=v}}
+                        Text(filter.maxFt>=45000 ? "Maximum: any" : "Maximum: \(Int(filter.maxFt)) ft")
+                        Slider(value:$filter.maxFt,in:0...45000,step:1000).onChange(of:filter.maxFt){_,v in if v<filter.minFt {filter.minFt=v}}
+                    }
+                    Section("Map appearance") {
+                        Toggle("Dim other aircraft",isOn:$dimFiltered)
+                        Toggle("Show non-aircraft",isOn:$showGroundObjects)
+                        Toggle("Aircraft labels",isOn:$labels)
+                        Text("Icon size: \(Int(iconScale*100))%")
+                        Slider(value:$iconScale,in:0.5...1.5,step:0.1)
+                    }
+                    Button("Reset filters"){filter=MapFilter()}
                 }.navigationTitle("Map filters").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){showFilters=false}}}
             }.presentationDetents([.medium,.large])
         }.sheet(isPresented:$expanded) {
