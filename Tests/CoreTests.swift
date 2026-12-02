@@ -20,6 +20,25 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(AircraftIcons.classify("UNKNOWN","A7"),"helicopter")
         XCTAssertEqual(AircraftIcons.classify(nil,nil),"generic")
     }
+    // Cases ported from upstream CallsignTest, AircraftIconsTest and AltitudeColorsTest.
+    func testUpstreamIconCases() {
+        let cases=["A20N":"jet_narrow","B38M":"jet_narrow","A359":"jet_wide","A388":"jet_quad","CRJ9":"jet_regional","AT76":"turboprop","C172":"light","EC35":"helicopter","EUFI":"fighter","C130":"turboprop","C17":"jet_quad","PAY3":"turboprop","A32X":"jet_narrow","B77F":"jet_wide"]
+        for (type,expected) in cases {XCTAssertEqual(AircraftIcons.classify(type,nil),expected,type)}
+    }
+    func testUpstreamCallsignCases() {
+        let examples:[(String?,String?)]=[("SAS123  ","SAS123"),("@@@@@@@@",nil),("        ",nil),(nil,nil),("SEABC@@@","SEABC")]
+        for (input,expected) in examples {
+            var raw:[String:Any]=["hex":"ab1234"]
+            if let input {raw["flight"]=input}
+            XCTAssertEqual(Aircraft(raw)?.callsign,expected)
+        }
+    }
+    func testUpstreamAltitudeColor() {
+        let (r,g,b)=AltitudePalette.rgb(10000,ground:false)
+        XCTAssertEqual(Int((r*255).rounded()),43)
+        XCTAssertEqual(Int((g*255).rounded()),238)
+        XCTAssertEqual(Int((b*255).rounded()),43)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

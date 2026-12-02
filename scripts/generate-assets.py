@@ -9,3 +9,10 @@ for icon in (root/'reference/sky-app/tools/icons/svg').glob('*.svg'):
     shutil.copyfile(icon,d/'icon.svg')
     (d/'Contents.json').write_text(json.dumps({'images':[{'filename':'icon.svg','idiom':'universal'}],'info':{'author':'xcode','version':1},'properties':{'preserves-vector-representation':True}}))
 assert len(list(out.glob('*.imageset')))==13
+
+# Render the original launcher icon (opaque iOS artwork; system supplies rounded mask).
+import subprocess
+icon_dir=out/'AppIcon.appiconset'
+icon_dir.mkdir(exist_ok=True)
+subprocess.run(['rsvg-convert','--width','1024','--height','1024','--background-color','#0F1A2B','--output',str(icon_dir/'AppIcon.png'),str(root/'reference/sky-app/docs/icon.svg')],check=True)
+(icon_dir/'Contents.json').write_text(json.dumps({'images':[{'filename':'AppIcon.png','idiom':'universal','platform':'ios','size':'1024x1024'}],'info':{'author':'xcode','version':1}}))
