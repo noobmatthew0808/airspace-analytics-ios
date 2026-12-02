@@ -1,0 +1,8 @@
+{ "now" : 1795900925.002,
+  "messages" : 36785046,
+  "aircraft" : [
+{"hex":"4d222b","type":"adsb_icao","flight":"RYR9PP  ","r":"9H-QEO","t":"B738","desc":"BOEING 737-800","alt_baro":37000,"gs":450.5,"squawk":"1000","emergency":"none","category":"A3","lat":58.5,"lon":14.5,"r_dst":34.4,"r_dir":12.3,"seen":0.1,"seen_pos":0.2},
+{"hex":"4ab123","type":"adsb_icao","flight":"SVF881  ","r":"84-0001","t":"C130","desc":"LOCKHEED C-130 Hercules","alt_baro":"ground","gs":3,"squawk":"7700","emergency":"general","category":"A5","lat":58.4,"lon":15.6,"dbFlags":1,"seen":0.5,"seen_pos":0.5},
+{"hex":"~2a0b1c","type":"tisb_trackfile","alt_baro":2500,"seen":3.0},
+{"hex":"4b1801","type":"mode_s","r":"HB-JNA","t":"B77W","seen":80.0}
+]}

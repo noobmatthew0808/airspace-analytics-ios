@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="refresh" content="30">
+<title>sky-alert</title>
+<style>
+  :root { color-scheme: light dark; --bg: #f6f7f9; --card: #fff; --fg: #1a2230; --muted: #667085; --line: #e3e6eb; --ok: #1a7f37; --bad: #c62828; --accent: #e0a82e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1a2b; --card: #16233a; --fg: #e6ebf2; --muted: #8b97a8; --line: #24344f; --ok: #4ade80; --bad: #f87171; --accent: #ffc34d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 20px; }
+  h1 { margin: 0; font-size: 22px; }
+  h1 span { color: var(--accent); }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; }
+  .muted { color: var(--muted); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .big { font-size: 26px; font-weight: 600; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; background: var(--ok); }
+  .dot.bad { background: var(--bad); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  td.time { white-space: nowrap; color: var(--muted); }
+  footer { margin-top: 16px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1><span>✈</span> sky-alert</h1>
+    <span class="muted">{{.Version}} · started {{ago .Now .Started}}</span>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Feed</h2>
+      {{if .SourceError}}
+        <div class="big bad"><span class="dot bad"></span>Unreachable</div>
+        <p class="bad">{{.SourceError}}</p>
+      {{else if .LastPoll}}
+        <div class="big"><span class="dot"></span>{{.Aircraft}} aircraft</div>
+      {{else}}
+        <div class="big muted">Waiting for the first poll</div>
+      {{end}}
+      <dl>
+        <dt>Source</dt><dd>{{.SourceURL}}</dd>
+        <dt>Last poll</dt><dd>{{ago .Now .LastPoll}}</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Sync keys</h2>
+      <div class="big">{{.Keys.Keys}} {{if eq .Keys.Keys 1}}key{{else}}keys{{end}}</div>
+      <dl>
+        <dt>Devices</dt><dd>{{.Keys.Devices}}</dd>
+        <dt>Rules</dt><dd>{{.Keys.Rules}} ({{.RulesEnabled}} enabled)</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Notifications</h2>
+      {{if .DryRun}}
+        <div class="big muted">Dry run</div>
+      {{else if not .Push}}
+        <div class="big bad"><span class="dot bad"></span>Push off</div>
+      {{else if .SendError}}
+        <div class="big bad"><span class="dot bad"></span>Failing</div>
+        <p class="bad">{{.SendError}}</p>
+      {{else}}
+        <div class="big"><span class="dot"></span>Working</div>
+      {{end}}
+      <dl>
+        <dt>Last sent</dt><dd>{{ago .Now .LastSent}}</dd>
+        <dt>Live</dt><dd>{{.LiveNotifications}} kept up to date</dd>
+        <dt>Held back</dt><dd>{{.Pending}} (limit {{.MaxPerMinute}}/min per key)</dd>
+      </dl>
+    </section>
+
+    {{with .Routes}}
+    <section class="card">
+      <h2>Routes</h2>
+      <div class="big">{{.Known}} known</div>
+      <dl>
+        <dt>Cached</dt><dd>{{.Cached}} callsigns</dd>
+        <dt>Requests</dt><dd>{{.Requests}}{{if .Errors}}, <span class="bad">{{.Errors}} failed</span>{{end}}</dd>
+        {{if .LastError}}<dt>Last error</dt><dd class="bad">{{.LastError}}</dd>{{end}}
+      </dl>
+    </section>
+    {{end}}
+  </div>
+
+  <section class="card">
+    <h2>Recent alerts</h2>
+    {{if .Recent}}
+    <table>
+      <tr><th>When</th><th>Notification</th><th>Delivery</th></tr>
+      {{range .Recent}}
+      <tr>
+        <td class="time">{{clock .At}}</td>
+        <td>{{.Title}}{{if .TypeCode}} <span class="muted">· {{.TypeCode}}</span>{{end}}</td>
+        <td>{{if eq .Delivery "sent"}}<span class="ok">sent</span>{{else if or (eq .Delivery "summarised") (eq .Delivery "dry-run")}}<span class="muted">{{.Delivery}}</span>{{else}}<span class="bad">{{.Delivery}}</span>{{end}}</td>
+      </tr>
+      {{end}}
+    </table>
+    {{else}}
+    <p class="muted">No alerts yet.</p>
+    {{end}}
+  </section>
+
+  {{if .Err}}<p class="bad">{{.Err}}</p>{{end}}
+  <footer class="muted">Refreshes every 30 s · JSON at <a href="api/status">/api/status</a> · this page is only served on the local network</footer>
+</main>
+</body>
+</html>

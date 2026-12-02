@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- HTTPS everywhere, except the community route API, which asks clients to use plain HTTP
+     to save CPU on its volunteer-run server. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">adsb.im</domain>
+    </domain-config>
+</network-security-config>

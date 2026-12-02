@@ -1,0 +1,26 @@
+# sky-alert next to an ultrafeeder (or readsb/tar1090) stack. It joins that stack's network
+# to read http://ultrafeeder/data/aircraft.json; change SKYALERT_SOURCE_URL if yours differs.
+#
+# The port serves both the sync-key API for Sky App (/api/v1/) and a status page. Expose only
+# /api/v1/ through your reverse proxy (see README.md); sky-alert also refuses the status
+# page to anything that came through a proxy.
+services:
+  sky-alert:
+    image: ghcr.io/ap-andersson/sky-alert:latest
+    # Or build it yourself from a checkout of the repo:
+    # build: ../
+    container_name: sky-alert
+    restart: unless-stopped
+    user: "1000:1000"     # owner of ./data
+    env_file: sky-alert.env
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./data:/data
+    networks:
+      - adsb
+
+networks:
+  adsb:
+    external: true
+    name: ultrafeeder_default   # the network of your ultrafeeder stack (docker network ls)

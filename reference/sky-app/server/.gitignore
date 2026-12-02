@@ -1,0 +1,7 @@
+/bin/
+/data/
+*.db
+*.db-*
+.env
+*.env
+!*.env.example
