@@ -28,7 +28,7 @@ struct RootView: View {
         VStack(spacing:0) {
             Group {
                 switch tab {
-                case .map: RadarView(base:receiver)
+                case .map: RadarView(base:receiver,analytics:analytics)
                 case .traffic: DashboardScreen(base:analytics,page:.traffic)
                 case .live: DashboardScreen(base:analytics,page:.live)
                 case .history: HistoryView(base:analytics)

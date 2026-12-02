@@ -158,3 +158,17 @@ extension TracePoint {
         return points
     }
 }
+
+struct NamedQuickFilter: Codable, Identifiable {
+    var id=UUID()
+    var name:String
+    var filter:MapFilter
+}
+enum Geo {
+    static func destination(lat:Double,lon:Double,bearing:Double,km:Double)->(Double,Double) {
+        let rad=Double.pi/180, d=km/6371, b=bearing*rad, p=lat*rad, l=lon*rad
+        let q=asin(sin(p)*cos(d)+cos(p)*sin(d)*cos(b))
+        let t=l+atan2(sin(b)*sin(d)*cos(p),cos(d)-sin(p)*sin(q))
+        return (q/rad,(t/rad+540).truncatingRemainder(dividingBy:360)-180)
+    }
+}
