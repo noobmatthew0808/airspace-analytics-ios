@@ -1,4 +1,5 @@
 import XCTest
+import MapKit
 @testable import AirspaceAnalytics
 final class CoreTests:XCTestCase {
     func testLAN() throws {
@@ -61,6 +62,17 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(20)]).count,3)
         XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(3000),point(3010)]).map(\.time),[3000,3010])
         XCTAssertEqual(TracePoint.currentLeg([point(0),point(10),point(20,true),point(30)]).map(\.time),[20,30])
+    }
+    func testRangeRingOutline() {
+        let center=CLLocationCoordinate2D(latitude:51,longitude:0)
+        let ring=RangeRings.outline(center:center,km:100)
+        XCTAssertEqual(ring.count,121)
+        XCTAssertEqual(ring.first?.latitude,ring.last?.latitude)
+        XCTAssertEqual(ring.first?.longitude,ring.last?.longitude)
+        for point in ring {
+            let distance=CLLocation(latitude:center.latitude,longitude:center.longitude).distance(from:CLLocation(latitude:point.latitude,longitude:point.longitude))
+            XCTAssertEqual(distance,100000,accuracy:700)
+        }
     }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
