@@ -2,7 +2,7 @@ name: iOS integration preview
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, map-parity]
     paths: ['Sources/**','Tests/**','project.yml','scripts/**','.github/workflows/ios.yml']
 permissions:
   contents: write
@@ -48,6 +48,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish tested preview IPA
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
