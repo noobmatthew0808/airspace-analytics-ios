@@ -1,0 +1,11 @@
+# Architecture and release gates
+
+- Original Android baseline: 75e0e3b6131dc254c7aee49edcf3f992b2b43026. Original analytics v1.10.66 baseline: 4f3663b5c6a8e44d43bd4c1f5786f861b54edb6f. Both complete tracked-file inventories are in reference/baselines.json.
+- Preserve Android source unmodified in reference/sky-app. Its radio code is reference-only, never included in the iOS target.
+- Native SwiftUI shell and Apple MapKit; exact upstream dark palette (#0F1117, #1A1D27, #4F8FF7, #233456, #8B8FA3). Floating rounded navigation, compact aircraft sheets, accessible controls. No embedded web UI as final parity.
+- User-entered LAN origins for analytics and tar1090. No credentials or actual receiver location in source. No automatic WAN fallback. MapKit may use Apple network services; existing server-side integrations continue as configured.
+- Reuse server calculations, timezone Europe/London, missing-data semantics, alert workers, API budgets, SQLite read-only database and shared preferences. Never write directly to Aerodrome or change feeder services. Avoid additional polling outside visible map; retain stale timestamps. 
+- For native writes preserve same-origin and trusted-LAN checks; validate request shapes against source. Never relax server controls. Wi-Fi switching, updater and rollback need explicit confirmation and actual server tests.
+- Existing ntfy app handles alerts while iOS app is closed. Native guest push is not assumed. Upstream sync-key alert protocol must be mapped to existing server rule IDs or explicitly supported locally; do not replace working rules.
+- Historical data: local Aerodrome and tar1090 traces first. Upstream global Sky History features need local historical coverage or a separately approved optional source; no silent global calls. Apple map does not inherently supply aviation layers: preserve openAIP overlays only with valid local configured data/key, otherwise mark unavailable.
+- Release gates: verify exact source inventory; upstream rule/icon/trace vectors; backend HTTP fixture and UI parity; native compile, simulator tests, unsigned IPA validation; then actual LiveContainer LAN permission, map, screen sizes, stale/offline, shared settings, alert rules, all controls and update/rollback checks. No final parity claim while any non-excluded item is incomplete.

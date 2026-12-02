@@ -1,0 +1,1348 @@
+[
+  {
+    "name": "sky-app",
+    "repo": "ap-andersson/sky-app",
+    "commit": "75e0e3b6131dc254c7aee49edcf3f992b2b43026",
+    "tree": "3aee0e29477015899e002f2c1abbc5930a56aded",
+    "files": [
+      {
+        "path": ".github/workflows/build.yml",
+        "sha": "730baba86a2a1ac067308a340a05924641f13744",
+        "mode": "100644"
+      },
+      {
+        "path": ".github/workflows/server.yml",
+        "sha": "0c743558eb9744c7d2c71b625c2b71c9189bc872",
+        "mode": "100644"
+      },
+      {
+        "path": ".gitignore",
+        "sha": "8925865a8f68cc0e626f6a573d00a9548240ed84",
+        "mode": "100644"
+      },
+      {
+        "path": "LICENSE",
+        "sha": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "mode": "100644"
+      },
+      {
+        "path": "README.md",
+        "sha": "c79002280379b0725d4682f42510e0570203e71a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/build.gradle.kts",
+        "sha": "5e46b75ccd97a3b6e78ffd494f1747327c7de958",
+        "mode": "100644"
+      },
+      {
+        "path": "app/proguard-rules.pro",
+        "sha": "b04c1d4936f680fe3af521ed3da1ca912ba3c4c2",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/AndroidManifest.xml",
+        "sha": "ba59f13f3463e0efcfb8329015331e93769b415a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/MainActivity.kt",
+        "sha": "625e56fd9d0f971c3357849ac16c5657cd53d17a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/SkyApp.kt",
+        "sha": "3a49cb7fce7d3ca9a5d6df15ae8282d67aa4f2d1",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/Http.kt",
+        "sha": "5f93cd89c73836e6dc2636c10b7dd4a5f07d3973",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/MapFilter.kt",
+        "sha": "d29037b6a8ff98d0390ebcb73695955a7da560e5",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/OpenAip.kt",
+        "sha": "46225d247be902c6708d2cb56ed2ed9f91d7b2ab",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/RecentSearch.kt",
+        "sha": "fdcc700e1a158cea4e79af1806e4e5d6ea0d90f1",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/SavedFilter.kt",
+        "sha": "6c88c5d36faab0a118b1b957c40d839c02f7256e",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/Settings.kt",
+        "sha": "cba104f9ee7cbb98f3c92441f0aa35003cc31537",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/SyncKeys.kt",
+        "sha": "298df31d25b44cd2e4ea1d21bcddadc42c351b36",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/UnknownType.kt",
+        "sha": "0ee5311bf56cd45cce2289f3c7ff3e58bde2fb1f",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/adsb/AdsbApi.kt",
+        "sha": "964aad1690995738a8dc52f2cde26ab4e545b4d7",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/adsb/IcaoCountry.kt",
+        "sha": "df04065522fe05d885d82c936dfd3f3a0d8da41a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/airband/AirbandApi.kt",
+        "sha": "5ff5231f72a66e4f3450dfb24bd5a3d43f55a6df",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/alerts/AlertsApi.kt",
+        "sha": "9bd3395360025deeb88f67d6668741105509b09d",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/history/SkyHistoryApi.kt",
+        "sha": "1ecdd2e9e9466b5c061d16357af5b6bfb68f016e",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/photos/Planespotters.kt",
+        "sha": "acc0d452b2d13c01e3ba9b59805e7bd2dc2d0502",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/routes/RouteService.kt",
+        "sha": "eadd1efa647b68b4c13f4804e5ee8a1e5a427e95",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/rules/Region.kt",
+        "sha": "1529326cfd9c6215a0f2831c1001fc10ccdfff73",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/rules/RuleDraft.kt",
+        "sha": "9c9fdaa42604efeb7b6585ae3852959877b8b6f8",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/data/rules/Rules.kt",
+        "sha": "8ffa1e1b440fb45ed24a2750f9470c239f415a17",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/playback/PlaybackService.kt",
+        "sha": "f3cdc48ead339f2d63ff912abe05546800e59294",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/playback/PlayerConnection.kt",
+        "sha": "76a4a40351b09dc1efc3e3ee710326a24aaf6f01",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/push/AlertNotifications.kt",
+        "sha": "35f7e48881fed42c614fefc7aa8695f844aa133a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/push/PushManager.kt",
+        "sha": "4a242cb14b966af67434ab91689a62111df920ea",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/push/PushServiceImpl.kt",
+        "sha": "788de152dd2d52931d2eb7ceecf84c10ce271e97",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/AppIcons.kt",
+        "sha": "1fcd22cb46e841e11dc24c23c12f0e2283c9a91d",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/FloatingNavBar.kt",
+        "sha": "9a9626d0fb281bd8350997d5092a996b6511938e",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/MiniPlayer.kt",
+        "sha": "bdd8b1652742ee5fc0e7f96bcc778170dd6531a6",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/alerts/AlertsScreen.kt",
+        "sha": "f6437823503ada1482cd4d85f7241d41c14e7977",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/alerts/AlertsViewModel.kt",
+        "sha": "d4b1f7d5a3cd66b2fd1e07a46ce5ec771f43edc9",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/history/HistoryFormat.kt",
+        "sha": "0fdaa627b7cee0e260309bd8ac6edfa1f3566129",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/history/HistoryScreen.kt",
+        "sha": "a887d4947b77aff14404991e3216fb632f146a64",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/history/HistoryViewModel.kt",
+        "sha": "95ec755a35f175605018b44b18743843009b8ad6",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/AipMapLayers.kt",
+        "sha": "fd106a78fd317d6124280da102d98954a2f872aa",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/AircraftIcons.kt",
+        "sha": "92e19e30b15b8aaf40566a82967c7e3a50172ad1",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/AircraftSheet.kt",
+        "sha": "5dbafe01000ab8561b38af8022c15b4785b5b8eb",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/AreaEditor.kt",
+        "sha": "fc81426a93c5895fbbddc0fd10fabcd672e8c8a0",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/FilterEditor.kt",
+        "sha": "663f845cc2d59061bf5e3d1873dfdcce520c2f00",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/FilterSheet.kt",
+        "sha": "b117d08422eafb2e4c160f02d8e2864facc33d7b",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/Format.kt",
+        "sha": "f029fc37e73052a1679ef16393275bcee496a828",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/LayersSheet.kt",
+        "sha": "21f5aa5dadf3a3d5667475eb7c46c02c259fe033",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/MapLayers.kt",
+        "sha": "08b114a079ed9d0c4be1ca4311bac24af6898d01",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/MapScreen.kt",
+        "sha": "d40d79f42e8104dd95309a748c0952bbded6c845",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/map/MapViewModel.kt",
+        "sha": "0eab39a2998e59825a9c461b6707040010514b97",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/radio/RadioScreen.kt",
+        "sha": "9e8de58be5cd831a3ac1f428ca1a9578a773ca10",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/radio/RadioViewModel.kt",
+        "sha": "f75271859333b21f738c4a1cc641239da7b08647",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/settings/SettingsScreen.kt",
+        "sha": "15c3373cdef764c59f1e12b09a810746b1eac407",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/java/se/andynet/skyapp/ui/theme/Theme.kt",
+        "sha": "059b2e1e77b89c7acc5d04fa499f011a334d5fa0",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_balloon.xml",
+        "sha": "484d6e8e0170afee0343fa9e7c4efedd4591e02f",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_bizjet.xml",
+        "sha": "c96031a510c9f7c9973d8134ec03f1217ec362d3",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_drone.xml",
+        "sha": "776da7e21b87715a954670c89faf2c081ac569f2",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_fighter.xml",
+        "sha": "591e4229e5d6a5f8959e3eeab12d584ac57aa29f",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_generic.xml",
+        "sha": "113c57bb051df48cfe219c98e12572633858c4ad",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_glider.xml",
+        "sha": "f18700fa4539846141b38fafbf43457ac8182e81",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_helicopter.xml",
+        "sha": "31c441b20d52a977791187f306150e43156b6a25",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_jet_narrow.xml",
+        "sha": "419308e33e093def7d2407117e7d56fa15667b2a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_jet_quad.xml",
+        "sha": "47525ed2f923e287923e47c762450a093f8fd7b7",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_jet_regional.xml",
+        "sha": "e57869cea26b8fffa65ff149315ca7efd8925895",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_jet_wide.xml",
+        "sha": "53d3f397fe075f06d48a9dbbaafb0401f3c3324a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_light.xml",
+        "sha": "fe5921afaa6c56b8a9e770b6a31fab477dc4d775",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ac_turboprop.xml",
+        "sha": "480a7cb3f277b34d911b9d4cfdf2cd75f1aefc72",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/drawable/ic_launcher_foreground.xml",
+        "sha": "5da1a05158ea34a0d56c2212c267f94ffd25df52",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/mipmap-anydpi/ic_launcher.xml",
+        "sha": "5c84730caa7b72dfe85126020edffbd0e39e64fa",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/values/colors.xml",
+        "sha": "d27b2dabd196e6c33b449d10cf4f49cdb4156326",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/values/strings.xml",
+        "sha": "d0d20a564c33f061806969a2b3bb67d1a5c7a4e0",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/values/themes.xml",
+        "sha": "86d19687f23c26f7619bcd32fb37ebc885fc9f63",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/main/res/xml/network_security_config.xml",
+        "sha": "3a0bd1c89d3f5a033719c7d341fc0f2322cebcca",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/data/MapFilterTest.kt",
+        "sha": "8bbb4840527a206a9a16eafcaa61296966f1cc03",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/data/OpenAipKeyTest.kt",
+        "sha": "be4d8f385ab0d546d46ee33391cc383c8e75574a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/data/adsb/CallsignTest.kt",
+        "sha": "f72c245ed1f0d992c935e9f6228bafa6fc6cc2a2",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/data/rules/RegionTest.kt",
+        "sha": "16cc7932208651ce89277d413942df1ef2181c98",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/data/rules/RuleDraftTest.kt",
+        "sha": "f73c1a170a11432eb783a15ae53abaf399ff4d9a",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/data/rules/SharedCasesTest.kt",
+        "sha": "0e3cef438073b151a51b1aaa317eef602ccb32c2",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/ui/map/AircraftIconsTest.kt",
+        "sha": "1e4dd45fa0ad507b19f7f99848c7806c14fedd1e",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/ui/map/AltitudeLabelTest.kt",
+        "sha": "c627eca8b1b45cbe55e75fd4e9dc6390113ed9f8",
+        "mode": "100644"
+      },
+      {
+        "path": "app/src/test/java/se/andynet/skyapp/ui/map/TrailSplitTest.kt",
+        "sha": "e1b13872f518a777742d36bc2b6744149822ab40",
+        "mode": "100644"
+      },
+      {
+        "path": "build.gradle.kts",
+        "sha": "86acfea458fb2bd897564c6a1c8181abe2b54544",
+        "mode": "100644"
+      },
+      {
+        "path": "docs/icon.svg",
+        "sha": "a34d39d81ca751e9c7b508d4c11ccd2f86b59ea7",
+        "mode": "100644"
+      },
+      {
+        "path": "gradle.properties",
+        "sha": "19a34955e01cd3d53f46f434273b6755530e171e",
+        "mode": "100644"
+      },
+      {
+        "path": "gradle/libs.versions.toml",
+        "sha": "d63f57fbbddfeed1228bfe2aedddabd6ff077a7c",
+        "mode": "100644"
+      },
+      {
+        "path": "gradle/wrapper/gradle-wrapper.jar",
+        "sha": "e708b1c023ec8b20f512888fe07c5bd3ff77bb8f",
+        "mode": "100644"
+      },
+      {
+        "path": "gradle/wrapper/gradle-wrapper.properties",
+        "sha": "b5fb51409366ea9f72bf30361e7799a26917dd7a",
+        "mode": "100644"
+      },
+      {
+        "path": "gradlew",
+        "sha": "4f906e0c811fc9e230eb44819f509cd0627f2600",
+        "mode": "100755"
+      },
+      {
+        "path": "gradlew.bat",
+        "sha": "107acd32c4e687021ef32db511e8a206129b88ec",
+        "mode": "100644"
+      },
+      {
+        "path": "server/.dockerignore",
+        "sha": "c4c95c9accc9cdc1fb399124caaa95dff6861cdf",
+        "mode": "100644"
+      },
+      {
+        "path": "server/.gitignore",
+        "sha": "5cd37ef7256014ba9d520a6f76b5543547d754cd",
+        "mode": "100644"
+      },
+      {
+        "path": "server/Dockerfile",
+        "sha": "d2253d3048495fe1c58037eecf502242b699d234",
+        "mode": "100644"
+      },
+      {
+        "path": "server/README.md",
+        "sha": "23e46209644cda24442c9889938364dd1570a311",
+        "mode": "100644"
+      },
+      {
+        "path": "server/cmd/sky-alert/main.go",
+        "sha": "9340418c17c552a5d179095e205bde33fc703ad8",
+        "mode": "100644"
+      },
+      {
+        "path": "server/deploy/compose.yml",
+        "sha": "616eb1fdfea9ce4f83179be569bc66aef8bfc726",
+        "mode": "100644"
+      },
+      {
+        "path": "server/deploy/sky-alert.env.example",
+        "sha": "0d4236dc7a373b681d9d705e7e4a0c9691155af8",
+        "mode": "100644"
+      },
+      {
+        "path": "server/go.mod",
+        "sha": "ebd0de41876a10826420741e4a60ee9b9dfed125",
+        "mode": "100644"
+      },
+      {
+        "path": "server/go.sum",
+        "sha": "299d269a8ee2662e520fe96bf575df56db2d31a9",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/aircraft/aircraft.go",
+        "sha": "429f5dad6b1829c05daf156ff6396a0fe0e1e7b0",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/aircraft/aircraft_test.go",
+        "sha": "309f24ec970a7751e2a91d118952988e50d163ec",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/aircraft/testdata/aircraft.json",
+        "sha": "76f3bf4e959ceb7b2de805fe4380e995aa0dec84",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/api/api.go",
+        "sha": "aea5551c14b93231c72c25cf361c7c24c4b7502f",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/api/api_test.go",
+        "sha": "7faf27d5d45cd5d08d732577b6f7e07819670019",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/api/keyapi.go",
+        "sha": "e45925b94014fcc0a7988772588628a8457c5999",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/api/keyapi_test.go",
+        "sha": "e34f9dc4fbd93b67189a9198b236498a8f93743c",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/api/status.html",
+        "sha": "62f97adeff4c97aba67076bdbe0313bffa6abf2b",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/engine/engine.go",
+        "sha": "27fd77789b0d6ce49851f4e3ec2ed997e212c2e1",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/engine/engine_test.go",
+        "sha": "1e91c5d9af1c49de8be2a631c5dcd666418ff76d",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/monitor/live.go",
+        "sha": "74cae5e53b5a86ddf970071db741c35a892a9052",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/monitor/live_test.go",
+        "sha": "2e71209bd7425069781f689e912e0c4c07096569",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/monitor/monitor.go",
+        "sha": "2b121e415a7bb884921e63ec31c28c6b41d9d3df",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/notify/format.go",
+        "sha": "4adeb95a2b800e4004bfd66b4250268e37c2224c",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/notify/message.go",
+        "sha": "46b04d928c9859d08ebbe4671185f958c28f5e89",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/notify/notify_test.go",
+        "sha": "4e087f8f36e00195aa5df4f9febc72800d5e4d46",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/notify/push.go",
+        "sha": "1e20182d12dc8e0cf20a098d9836833a48613308",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/notify/push_test.go",
+        "sha": "9465a72f76917306d3e89f9c3e6d1762513e015b",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/notify/throttle.go",
+        "sha": "5028e3091dd4d50ca49a394e52fcc0175e74d944",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/routes/routes.go",
+        "sha": "020f41b2ec21cd8b0899fcf857da4c7f2a728df3",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/routes/routes_test.go",
+        "sha": "4c4e7e971febc2fffbb5fbaf7642d9c1da496f66",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/rules/cases_test.go",
+        "sha": "0d9154b97ab67df107bbdf42521efe67416d6b39",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/rules/fields.go",
+        "sha": "6b0026660207a76e0fc1995af53581ed952d584e",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/rules/region.go",
+        "sha": "3b1a2122b3361a184a2409b289bd692fcbf46205",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/rules/rules.go",
+        "sha": "9616153a4ab0f9231ae2d9e5e185b3abb483057a",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/rules/rules_test.go",
+        "sha": "5d2079ca4ab748af889dcd2144885a1a6e9f6e8b",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/rules/testdata/match_cases.json",
+        "sha": "f450024e9078ced172b1ab9e04d7a434c891f1e8",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/source/source.go",
+        "sha": "c09a03f35c67fea3bec4b63b4c673abb87fd6e1b",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/store/keys.go",
+        "sha": "56a2e282df054c9c2f8b876f4da6f4f6c29c563b",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/store/store.go",
+        "sha": "74d59485b449f9c598e8838e41851c91bed3351a",
+        "mode": "100644"
+      },
+      {
+        "path": "server/internal/store/store_test.go",
+        "sha": "76c15eec7073034f30f528fad3e9a593d8957f8f",
+        "mode": "100644"
+      },
+      {
+        "path": "settings.gradle.kts",
+        "sha": "32f2a532ca66b4107c32fc522ac28607154d1bb3",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/make_icons.py",
+        "sha": "c9c9243b9a57e53b71af454b12f619e79f68c5d6",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/preview.html",
+        "sha": "3e40818727329478559855e6d9c4ee39e8ab2fe3",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/balloon.svg",
+        "sha": "f0c1f27fc3b88ee87a959651e115d948b2bff7ca",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/bizjet.svg",
+        "sha": "91a7ddeab8daecbff3b1cc8f332e2f9755f501d6",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/drone.svg",
+        "sha": "682ac58925c6e8d403cf2e81a5c54a997e4c0b56",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/fighter.svg",
+        "sha": "181994a1f94e2b2709ff0d1901daf27071882728",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/generic.svg",
+        "sha": "4ee6bbfe0d49353ac7d0a8f48504478a743dc0a2",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/glider.svg",
+        "sha": "69d938d71d439cc0c7464ef668b5f3de496540fb",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/helicopter.svg",
+        "sha": "18e99d86e0fd67b341f80c877c46793f2a10850c",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/jet_narrow.svg",
+        "sha": "b565c2c42731dadd4d6630975b2028082bef8a6f",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/jet_quad.svg",
+        "sha": "d00a10772d2f46d43c5f3674973258b5ccc85ca3",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/jet_regional.svg",
+        "sha": "418f75bed5cdaabbd0aa09c43324e1fd22ffa046",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/jet_wide.svg",
+        "sha": "c049222271b654aabb35e44da2f58102e9155428",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/light.svg",
+        "sha": "f4e2dc05c09277f874b2512985ab11bd8193691b",
+        "mode": "100644"
+      },
+      {
+        "path": "tools/icons/svg/turboprop.svg",
+        "sha": "4598d25de00e23c5777da2acadc32095e56dbd3d",
+        "mode": "100644"
+      }
+    ]
+  },
+  {
+    "name": "airspace-analytics",
+    "repo": "noobmatthew0808/airspace-analytics",
+    "commit": "4f3663b5c6a8e44d43bd4c1f5786f861b54edb6f",
+    "tree": "ea7b44933083b92404bc90758aedf63ae9677654",
+    "files": [
+      {
+        "path": ".github/workflows/regression.yml",
+        "sha": "00c040e8223d6d5985d8fddde4f2295028d3f148",
+        "mode": "100644"
+      },
+      {
+        "path": "AGENTS.md",
+        "sha": "9d23a89dc5baa0171b374bcbee88b53c7929c89f",
+        "mode": "100644"
+      },
+      {
+        "path": "CHANGELOG.md",
+        "sha": "c505e9bd276b437248d31d99e8283984ed2ce3ac",
+        "mode": "100644"
+      },
+      {
+        "path": "LICENSE",
+        "sha": "450ed924972a53eb53f3ccae602e8d93e6f6de18",
+        "mode": "100644"
+      },
+      {
+        "path": "README.md",
+        "sha": "145d8fa7f7c1448acce74d6fa7647db75c3ecfa6",
+        "mode": "100644"
+      },
+      {
+        "path": "VERSION",
+        "sha": "b74230151e93c97a874e5673140f94c8029e215e",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/__init__.py",
+        "sha": "0f9b612cfbc4b134d2a4083577221742f1cac166",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/__main__.py",
+        "sha": "564abc22913ea0b86734925b0ad53889ab649624",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/acars.py",
+        "sha": "5de00f85ab23ab41a30680f580cc7b6c4e1018c7",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/acars_archives.py",
+        "sha": "621c68c773e6e69fe5fdec3e3de6f4a9c94ba948",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/adsbfi.py",
+        "sha": "b282c486ffb6a9f943522cd652a0ed2993896321",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/adsblol.py",
+        "sha": "82b56729547397b1b9931d7690953a6d7762366c",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/alerts.py",
+        "sha": "b2aa83295c08ab23b6c2ea991cca0a42ea611934",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/api_budget.py",
+        "sha": "8ad8cd9ae23069a93760872130507574cfa6ec74",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/data.py",
+        "sha": "e8bfd3e15691889295d52b0b2a64f0804a35971f",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/extra_flight_sources.py",
+        "sha": "2394e19daad0c1d471d989eba87e533c393aa0fa",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/flights_cache.py",
+        "sha": "a0b63d1491301abf8699d61aecec3901fc99705a",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/flights_history.py",
+        "sha": "bd710f08d9dfd84f6ccab821c16bac9d185eb48a",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/flights_live.py",
+        "sha": "2acb52e08c5ce7103c943fd426f29d394280db66",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/flights_log.py",
+        "sha": "4a228b9422364a6e76182ba20169d3af7b8e1f35",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/flights_routes.py",
+        "sha": "93ccd6914499d4e552b5999ae19d6e7813157a69",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/flyitaly.py",
+        "sha": "231eae729848d5b5fcbbbdba0799a15b06e758c8",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/healthchecks.py",
+        "sha": "7e013d3bf2e8be56abf93649c36134338e1b5044",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/live_details.py",
+        "sha": "e2c113748a1868450c67bb1fb283e20bf45add6e",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/live_terminal.py",
+        "sha": "11915f98db63c7635ec906923acf676c98ae9f4b",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/network_status.py",
+        "sha": "743025a37de368ded6e52e67762f702a798c7b65",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/new_networks.py",
+        "sha": "18adbc22376329485c61228d0863b5a6ed1b40e2",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/planetrack.py",
+        "sha": "09f3d96e765d94f9c73f09a5a2b1b312e7802117",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/regional_sources.py",
+        "sha": "addca8b8fb334205856c747e419da5b215086d55",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/server.py",
+        "sha": "7564a27c3f289158bb671010afd64c8fa020e4e1",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/shared_settings.py",
+        "sha": "1a312d832a370b61279f3acacac63d0aa5c853a5",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/tracker.py",
+        "sha": "d61f6608b5fa7a6721fe381e214f829491a5bb13",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/tracker_ai.py",
+        "sha": "59f4f5b7c5f7b1494cff28df6d33d289017a0a32",
+        "mode": "100644"
+      },
+      {
+        "path": "backend/wifi_control.py",
+        "sha": "71efc4e73834f3aa27cf73917e428fabc489fdba",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/acars-ui.js",
+        "sha": "97737f6c9322ee4eb8dd7fb039dec7e1cec23b88",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/acars.css",
+        "sha": "12e93e3af5427e42acebd49e13d53e2c26322ee0",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/alerts-ui.js",
+        "sha": "478b0ceea9255d13c464555067a16bb2c2fbc65a",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/alerts.css",
+        "sha": "0bb3e3d44aecb46310a96616c0c77daef9e186ef",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/app.js",
+        "sha": "322d163f53e388467403de28299f558c288c7ee1",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/apple-touch-icon.png",
+        "sha": "6243198f327ab77f02f594f916781f797ad85981",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/brand/aerodrome.svg",
+        "sha": "ca05172d6ab5721209baccbae2e227d130b9db1a",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/calendar.css",
+        "sha": "34cb253293ee72ed451eeb3d37862dd5c0470559",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/calendar.js",
+        "sha": "349e65cf4f0cb9ddd2b664cf0929583fc251b89f",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/favicon.svg",
+        "sha": "a0a5c2e1ebc28f607cb05ffeffe6f8c9c0f8dbdc",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/flights-ui.js",
+        "sha": "0950f44ff5fb8d0df983323aa0cde0d3429a0220",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/flights.css",
+        "sha": "348ce13f81fd3aa39880b6bc4636420159d4a5d3",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/icon-192.png",
+        "sha": "4a5df044541a459d1e821e21869ee903e464a929",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/icon-512.png",
+        "sha": "7d7f85dfa1ce8934d59e6d9ff36629aa53291faf",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/index.html",
+        "sha": "4b7dd5894a830fc8170a98aef5ff831dd6b403e0",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/live-terminal.css",
+        "sha": "ebf1973091eb6e793cbe73ea6c6db6deebd60a8e",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/live-terminal.js",
+        "sha": "2467815f4979b461ed5a2f6c7f4654f4949b0522",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/manifest.webmanifest",
+        "sha": "b83db46e68b48282c0eb0ebb05821786b0a6f618",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/styles.css",
+        "sha": "6bf99631fac4ff22b08355981d122338e3bec5f1",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/tracker-ui.js",
+        "sha": "8d8237d3b0f2816dfb910aaa976709a3562b6746",
+        "mode": "100644"
+      },
+      {
+        "path": "frontend/tracker.css",
+        "sha": "13ae771e60f53ee8506d5149bf6973bc77d322ff",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/check_flight_sources.py",
+        "sha": "c2fcc9bcf448021dc4f45c6fd5c42a9e79e1f9b0",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/check_regression.py",
+        "sha": "d73ec5eac18c5335a38e42716f34f978f8434c13",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/diagnose_flight_sources.py",
+        "sha": "21f51def979cb4125bbeef50995e676632f2d92c",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/install-wifi-switch.sh",
+        "sha": "696b9763c405adec1f7684e84602612b3abe49c1",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/install.sh",
+        "sha": "71eb73ead74dded90c8f396a7b2c236d57d16b47",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/operator_diagnostics.py",
+        "sha": "442f7c819e36f9b17de581a441346855c5c7e1e9",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/uninstall.sh",
+        "sha": "e2dcb439a1634e7368c83c919239255f1e0d283b",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/update_worker.py",
+        "sha": "d868edfcfa62c8e88c530f3163b6f1a31612485e",
+        "mode": "100644"
+      },
+      {
+        "path": "scripts/wifi_switch_worker.py",
+        "sha": "24308ecf3dd60286dff7182a4b7094716ba0648f",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/__init__.py",
+        "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/make_sample_db.py",
+        "sha": "24d3f79eb00cbecfa6273d91bd6a2897c8e03b7b",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_acars.py",
+        "sha": "c70ddb06751e619848782c340821179d0a1e5a74",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_acars_archives.py",
+        "sha": "48b58f988c9f1c66de59eed9341b6142fc47c4c4",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_acars_ui.cjs",
+        "sha": "c290c33192762e3833650b04aea7b5662d5a0258",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alert_aerodrome_fallback.py",
+        "sha": "be09d610a2b52e1c122b0e9429f3e4ae0d5b5aab",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alert_receiver.py",
+        "sha": "1b03d483b88fe4f56922d434198b163b984279e0",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alert_receiver_http.py",
+        "sha": "842e328079c5c05c8282dc7bcf244b3a742db195",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alert_receiver_lan.py",
+        "sha": "e03c5c975f2adb8e53461b561aef55dd30acc4f3",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alerts.py",
+        "sha": "2bcbf65fcbea2e2238b4bb892dfbb7fc5084a270",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alerts_http.py",
+        "sha": "ff58fe3ccb1799a781257de3d9c6a612e3f114f6",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_alerts_ui.py",
+        "sha": "1424acf42cbb7391475035181952f352622b4327",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_backend.py",
+        "sha": "3459efb8eeddab7147e9b666226462e34a34e556",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_calendar_ui.py",
+        "sha": "c0e5890f5615f3985b591c9f9dec345330c1f02d",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_desktop_launcher.py",
+        "sha": "d29edd8c473d0a2b09d488fe31c202b99bd3c5a1",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_exclusion_coverage.py",
+        "sha": "dd3f5792c677710bd0630aafa7e0a245e724ca79",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_extra_flight_sources.py",
+        "sha": "3bc5cdc74a56fcb1c8ddeebd66fc683cae96e677",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flights.py",
+        "sha": "d93c176a0388f8ce9e8728fee90c2291cc4ad3b3",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flights_cache.py",
+        "sha": "3d1457c0d2f2e94401d7551432ebcca14dc7503a",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flights_history.py",
+        "sha": "eb4c3068cb92c096296bd49fd9152a815820242d",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flights_http.py",
+        "sha": "a61df5de3ca1acf85baf0ead759c7ebe0b719e8e",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flights_routes.py",
+        "sha": "e37069c7180b7ea4b378ee43172e928f5e50f0fa",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flights_ui.cjs",
+        "sha": "fe859a797a6c1fd2cb31c646740e5114d7940d77",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_flyitaly_backup.py",
+        "sha": "2efc298d6aeb5babde950812ac56b648ca9aa4aa",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_healthchecks.py",
+        "sha": "c4ba24d3e6b9bf9cdc2d44bf3cdb11c13de72d77",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_heatmap_selectors.py",
+        "sha": "3fd20b0c37d72585954160b8efe6129c1b806dcb",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_http.py",
+        "sha": "5a6a010766b037346b8821444920bcf45787e8a0",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_launcher_feeders_v11042.py",
+        "sha": "e4acf942dd1cca35f7f273563a3c59b344f9d3a7",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_live_details.py",
+        "sha": "15c2ae18fc8b5dbd69b60edcb085ef50491d7555",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_live_terminal.py",
+        "sha": "8dd674abfd988ec2beb0854891181b04a9f60c1c",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_live_terminal_ui.cjs",
+        "sha": "71f05a4aa3ad60e780af4c92765adcbe568d7cac",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_network_status.py",
+        "sha": "ecd9dc938977d162111d9fca3ccac37090b8b8d8",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_new_networks.py",
+        "sha": "638080b8528b7afbe2c953d1bc81f8e6c7aae8eb",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_planetrack_and_launcher.py",
+        "sha": "20c4a7cf3de2b520f468469dc0f42211cf0fea80",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_refinement.py",
+        "sha": "a4c73a9f68c342b15e33c9ffc259b8f483beda4e",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_refinement_ui.cjs",
+        "sha": "d4476768fd6618bff12f624fdba6f051b7b9c7e3",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_shared_api_coverage.py",
+        "sha": "104498e10be3f2175b9d8b99e84d2fe06ffc46fd",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_suggested_exclusions.cjs",
+        "sha": "054f0b11b94216fdbc9a220733fe996aad6d3de6",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_tracker.py",
+        "sha": "dd87ba25065c66769d7228412055e57eea61e3b5",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_tracker_ai.py",
+        "sha": "776657c5fffaed26a93825600a790947e1977d33",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_tracker_ui.cjs",
+        "sha": "c158892c9246bb212b847c3348c2b4d533c1cac9",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_traffic_month_ranking.cjs",
+        "sha": "76c2d7bf5b603ba8ff48dacaca0a7859ad33dbdb",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_ui.py",
+        "sha": "64d1610ade41e556cd378cea1280ebfa306bb588",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_unknown_airline_late.py",
+        "sha": "7dc06dd7343446db653a0e8050d2ea7dd29045db",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_updater.py",
+        "sha": "f575f39e64973f9a801678079bb9b1cbce4070c8",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v16_ui.py",
+        "sha": "4abfa8cbd12d3ac0e83b77f794ab53bdd05589b1",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v193_regression.py",
+        "sha": "da0ddfebfa4ea2653ee82a16bfb9f8f131b0ef42",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v194_selector_regression.py",
+        "sha": "450a58d15351a3a931aeb690dd5acf3c496c7a9a",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v196_normal_links.py",
+        "sha": "11366431a25d432504065f3652988943a6995794",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v197_exclusion.py",
+        "sha": "007cd9156656dc9a759a79ad35934ff2639f6e55",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v197_ui.py",
+        "sha": "7a43b3283ec95ef509383eb7be751722a00160f1",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v198_launcher_editor.py",
+        "sha": "7a804dc9aa1fa7e4c923e9b7682c66fd6f7616bd",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_v19_launcher.py",
+        "sha": "7fc98ca8de6889ea92bee27282416da2a3a5aa3b",
+        "mode": "100644"
+      },
+      {
+        "path": "tests/test_wifi_switch.py",
+        "sha": "5ecee7da8c6241feec9c15d5fd5095011a1c0a9f",
+        "mode": "100644"
+      }
+    ]
+  }
+]
