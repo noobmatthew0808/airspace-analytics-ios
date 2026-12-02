@@ -31,7 +31,7 @@ struct RootView: View {
                 case .map: RadarView(base:receiver,analytics:analytics)
                 case .traffic: DashboardScreen(base:analytics,page:.traffic)
                 case .live: DashboardScreen(base:analytics,page:.live)
-                case .history: HistoryView(base:analytics)
+                case .history: HistoryView(base:analytics,receiver:receiver)
                 case .alerts: DashboardScreen(base:analytics,page:.alerts)
                 case .more:
                     if let page=morePage {
@@ -109,7 +109,7 @@ struct SettingsView: View {
                         Button {openPage(page)} label:{HStack{Label(page.title,systemImage:page.icon);Spacer();Image(systemName:"chevron.right").foregroundStyle(SkyColors.dim)}.skyCard()}.buttonStyle(.plain)
                     }
                     Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()
-                    Text("Local connection · Integration preview").font(.caption).foregroundStyle(SkyColors.dim)
+                    Text("Local connection · v0.2 integration preview").font(.caption).foregroundStyle(SkyColors.dim)
                 }.padding(16)
             }
         }.onAppear {a=analytics;r=receiver}

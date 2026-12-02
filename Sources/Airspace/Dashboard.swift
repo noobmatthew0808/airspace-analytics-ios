@@ -47,6 +47,8 @@ enum DashboardTheme {
           return u.origin===location.origin && /^\\/api\\/(tracker|acars)(\\/|$)/.test(u.pathname);
         } catch (_) { return false; }
       };
+      // This is a new native client, not a migration of an old browser.
+      try { if(!localStorage.getItem('airspace-shared-browser-v1')) localStorage.setItem('airspace-shared-browser-v1','native-ios'); }catch(_){}
       const nativeFetch=window.fetch.bind(window);
       window.fetch=(input,init)=>excluded(input) ? Promise.resolve(new Response('{"error":"Not included in iOS"}',{status:403,headers:{"Content-Type":"application/json"}})) : nativeFetch(input,init);
       const origOpen=XMLHttpRequest.prototype.open;
@@ -138,7 +140,8 @@ struct DashboardWebView:UIViewRepresentable {
             if let http=response.response as? HTTPURLResponse,http.statusCode>=400 {onError("Local server returned HTTP \(http.statusCode).")}
             if u.path=="/api/database/export" || !response.canShowMIMEType {decisionHandler(.download)}else{decisionHandler(.allow)}
         }
-        func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){onError(nil)}
+        func webView(_ webView:WKWebView,didStartProvisionalNavigation navigation:WKNavigation!){onError(nil)}
+        func webView(_ webView:WKWebView,didFinish navigation:WKNavigation!){}
         func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error){if (error as NSError).code != NSURLErrorCancelled {onError(error.localizedDescription)}}
         func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error){if (error as NSError).code != NSURLErrorCancelled {onError(error.localizedDescription)}}
         func webViewWebContentProcessDidTerminate(_ webView:WKWebView){onError("Local page stopped. Tap Reload.")}
@@ -146,6 +149,12 @@ struct DashboardWebView:UIViewRepresentable {
             var current=web.window?.rootViewController
             while let p=current?.presentedViewController {current=p}
             return current
+        }
+        func webView(_ webView:WKWebView,createWebViewWith configuration:WKWebViewConfiguration,for action:WKNavigationAction,windowFeatures:WKWindowFeatures)->WKWebView? {
+            if action.targetFrame == nil,let u=action.request.url,action.navigationType == .linkActivated {
+                if sameOrigin(u) && DashboardPage.allowed(u){webView.load(action.request)}else{external(u)}
+            }
+            return nil
         }
         func webView(_ webView:WKWebView,runJavaScriptAlertPanelWithMessage message:String,initiatedByFrame frame:WKFrameInfo,completionHandler:@escaping()->Void) {
             guard let p=presenter(webView) else{completionHandler();return}
