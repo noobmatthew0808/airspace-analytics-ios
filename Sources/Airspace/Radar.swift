@@ -4,11 +4,14 @@ import MapKit
 struct RadarView: View {
     let base:String
     let analytics:String
+    var navigationBar:AnyView=AnyView(EmptyView())
+    @Binding var filterRequest:Int
+    @Binding var filterIndicator:Bool
     @Environment(\.scenePhase) private var phase
     @State private var camera:MapCameraPosition = .automatic
     @State private var planes:[Aircraft]=[]
     @State private var receiver:CLLocationCoordinate2D?
-    @AppStorage("showReceiverRings") private var showReceiverRings=true
+    @AppStorage("skyRangeRings") private var showReceiverRings=false
     @State private var selected:String?
     @State private var following=false
     @State private var trace:[TracePoint]=[]
@@ -41,7 +44,7 @@ struct RadarView: View {
     @AppStorage("mapLabels") private var labels=true
     @State private var expanded=false
     private var positioned:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (number($0.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !$0.nonAircraft) }}
-    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0)}}
+    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0) || $0.id==selected}}
     private var matchCount:Int {positioned.filter{matches($0)}.count}
     private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
     private func matches(_ a:Aircraft)->Bool {
@@ -60,9 +63,9 @@ struct RadarView: View {
     private func coord(_ a:Aircraft)->CLLocationCoordinate2D? {guard let lat=a.lat,let lon=a.lon else{return nil};return .init(latitude:lat,longitude:lon)}
     var body:some View {
         ZStack(alignment:.top) {
-            Map(position:$camera,interactionModes:[.pan,.zoom]) {
+            Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
                 if let receiver {
-                    Annotation("Receiver",coordinate:receiver) {Image(systemName:"antenna.radiowaves.left.and.right").padding(7).background(SkyColors.card,in:Circle())}
+
                     if showReceiverRings {
                         ForEach([20,50,100],id:\.self){ km in
                             MapPolyline(coordinates:RangeRings.outline(center:receiver,km:Double(km)))
@@ -86,46 +89,37 @@ struct RadarView: View {
                 ForEach(visible) { a in
                     if let c=coord(a) {
                         Annotation("",coordinate:c,anchor:.center) {
-                            VStack(spacing:1) {
-                                Image("ac_"+a.icon).renderingMode(.template).resizable().scaledToFit()
-                                    .frame(width:28*CGFloat(iconScale*(AircraftIcons.scales[a.icon] ?? 1)),height:28*CGFloat(iconScale*(AircraftIcons.scales[a.icon] ?? 1)))
-                                    .foregroundStyle(matches(a) ? SkyColors.altitude(a.altitude,a.ground) : SkyColors.dim.opacity(0.45))
-                                    .rotationEffect(.degrees(a.heading)).padding(3)
-                                    .background(a.id==selected ? SkyColors.selected : .clear,in:Circle())
-                                if labels && matches(a) {Text(mapLabel(a)).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(.white).padding(2).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:3))}
-                            }.onTapGesture { select(a,false) }.onLongPressGesture {select(a,true)}
-                            .accessibilityLabel(a.title+" "+a.altitudeText)
+                            SkyAircraftMarker(aircraft:a,scale:iconScale,matched:matches(a)||a.id==selected,selected:a.id==selected,label:labels ? mapLabel(a):"",tap:{select(a,false)},hold:{select(a,true)})
                         }
                     }
                 }
             }.mapStyle(style)
             VStack(spacing:8) {
-                HStack {
-                    VStack(alignment:.leading,spacing:3) {
-                        Text("\(matchCount) / \(planes.count) aircraft").font(.headline)
-                        if let last {Text("Updated \(last.formatted(.dateTime.hour(.twoDigits(amPM:.omitted)).minute(.twoDigits).second(.twoDigits).locale(Locale(identifier:"en_GB"))))").font(.caption2).foregroundStyle(SkyColors.dim)}
-                    }
-                    Spacer()
-                    Button {showFilters=true} label:{Image(systemName:(filter.active || !advancedMatchers.isEmpty) ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title2)}
-                    Button {showLayers=true} label:{Image(systemName:"square.3.layers.3d").font(.title2)}
-                    Button {if let receiver {recenter(receiver)}} label:{Image(systemName:"location").font(.title2)}
-                }.skyCard()
-                if let error {ErrorCard(message:error)}
-                Spacer()
-                if let a=active {
-                    VStack(alignment:.leading,spacing:8) {
-                        HStack {
-                            VStack(alignment:.leading){Text(a.title).font(.headline);Text([a.registration ?? string(metadata["registration"]),a.type ?? string(metadata["aircraft_type"]),string(metadata["route"])].compactMap{$0}.joined(separator:" · ")).font(.caption).foregroundStyle(SkyColors.dim)}
-                            Spacer()
-                            Button { following.toggle();if following,let c=coord(a){recenter(c)} } label:{Image(systemName:following ? "location.fill":"location")}
-                            Button {expanded=true} label:{Image(systemName:"chevron.up")}
-                            Button {selected=nil;following=false;trace=[]} label:{Image(systemName:"xmark")}
+                ZStack(alignment:.topTrailing){
+                    VStack(spacing:8) {
+                        if let error {Text(error).font(.system(size:12,weight:.medium)).padding(.horizontal,10).padding(.vertical,6).background(Color(hex:0x4A1D1D),in:RoundedRectangle(cornerRadius:8))}
+                        if filter.active || !advancedMatchers.isEmpty {
+                            HStack(spacing:8){
+                                Button{showFilters=true}label:{HStack(spacing:8){Image(systemName:"line.3.horizontal.decrease").foregroundStyle(SkyColors.accent);Text("Filter on · \(max(0,positioned.count-matchCount)) "+(dimFiltered ? "dimmed":"hidden")).font(.system(size:14,weight:.medium))}}.buttonStyle(.plain)
+                                Button{filter=MapFilter();for i in advanced.indices{advanced[i].enabled=false};updateAdvanced()}label:{Image(systemName:"xmark").font(.system(size:14)).frame(width:32,height:36)}.buttonStyle(.plain)
+                            }.padding(.leading,12).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
                         }
-                        HStack {Text(a.altitudeText).foregroundStyle(SkyColors.altitude(a.altitude,a.ground));Spacer();Text(a.speed.map{"\(Int($0)) kt"} ?? "—");Spacer();Text(a.id.uppercased()).font(.caption.monospaced())}
-                    }.skyCard()
-                }
-            }.padding(12)
-        }.sheet(isPresented:$showFilters) {
+                    }.frame(maxWidth:.infinity).padding(.trailing,48)
+                    SkyMapButton(icon:"square.3.layers.3d",label:"Map layers"){showLayers=true}
+                }.padding(12)
+                Spacer()
+                navigationBar
+            }
+            if let a=active {
+                VStack(spacing:0){
+                    if !expanded{Spacer(minLength:0)}
+                    SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){recenter(c)}},onDismiss:{selected=nil;following=false;expanded=false;trace=[]},onHistory:{expanded=false;showPast=true},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
+                }.transition(.move(edge:.bottom))
+            }
+        }.onChange(of:filterRequest){_,_ in showFilters=true}
+         .onChange(of:filter.active){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
+         .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
+         .sheet(isPresented:$showFilters) {
             NavigationStack {
                 Form {
                     Section("Search") {TextField("Callsign, registration, hex, type",text:$filter.text).autocorrectionDisabled().textInputAutocapitalization(.characters)}
@@ -164,29 +158,6 @@ struct RadarView: View {
                     Button("Reset quick filters"){filter=MapFilter()}
                 }.navigationTitle("Map filters").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){showFilters=false}}}
             }.presentationDetents([.medium,.large])
-        }.sheet(isPresented:$expanded) {
-            NavigationStack {
-                ScrollView {
-                    if let a=active {
-                        VStack(alignment:.leading,spacing:8){
-                            VStack(alignment:.leading,spacing:8){
-                                Text(a.title).font(.title.bold())
-                                if let route=string(metadata["route"]){Label(route,systemImage:"airplane.departure").font(.headline)}
-                                HStack{Text(a.altitudeText).foregroundStyle(SkyColors.altitude(a.altitude,a.ground));Spacer();Text(a.speed.map{"\(Int($0)) kt"} ?? "—")}
-                                if let source=string(metadata["source"]){Text(source).font(.caption).foregroundStyle(SkyColors.dim)}
-                                if let distance=number(metadata["distance_km"]){Text("\(distance.formatted(.number.precision(.fractionLength(1)))) km from receiver")}
-                                HStack {
-                                    Button("Past flights"){expanded=false;showPast=true}.buttonStyle(.bordered)
-                                    Button("Alert me"){alertAircraft=a;expanded=false;showAlertPage=true}.buttonStyle(.bordered)
-                                }
-                            }.skyCard()
-                            if let photo {AircraftPhotoCard(photo:photo,requested:$photoRequested).skyCard()}
-                            DisclosureGroup("Receiver metadata"){ForEach(metadata.keys.sorted(),id:\.self){k in HStack{Text(k);Spacer();Text(String(describing:metadata[k] ?? "—"))}.font(.caption)}}.skyCard()
-                            DisclosureGroup("All ADS-B fields"){ForEach(a.raw.keys.sorted(),id:\.self){key in HStack(alignment:.top){Text(key).foregroundStyle(SkyColors.dim);Spacer();Text(String(describing:a.raw[key] ?? "—")).multilineTextAlignment(.trailing)}.font(.caption).padding(.vertical,4)}}.skyCard()
-                        }.padding()
-                    }
-                }.navigationTitle(active?.title ?? "Aircraft").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){expanded=false}}}
-            }.presentationDetents([.medium,.large])
         }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
          .onAppear{advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced()}
          .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
@@ -223,11 +194,13 @@ struct RadarView: View {
         if f.contains("registration"),let r=a.registration,r != a.title{parts.append(r)}
         if f.contains("type"),let t=a.type{parts.append(t)}
         if f.contains("route"),let display=routeCache[routeKey(a)]?.display{parts.append(display)}
-        if f.contains("altitude"){parts.append(a.altitudeText)}
+        let identity=parts.joined(separator:" ")
+        parts=[]
+        if f.contains("altitude"),let alt=SkyFormat.labelAltitude(a){parts.append(alt)}
         if f.contains("speed"),let speed=a.speed{parts.append("\(Int(speed))kt")}
         if f.contains("vertical_rate"),let rate=number(a.raw["baro_rate"]) ?? number(a.raw["geom_rate"]),abs(rate)>=200{parts.append(rate>0 ? "↑":"↓")}
         if f.contains("squawk"),let squawk=string(a.raw["squawk"]){parts.append(squawk)}
-        return parts.joined(separator:" ")
+        return [identity,parts.joined(separator:" ")].filter{!$0.isEmpty}.joined(separator:"\n")
     }
     private func routeKey(_ a:Aircraft)->String {a.id+"|"+(a.callsign ?? "")}
     private func pollRoutes() async {
@@ -257,7 +230,7 @@ struct RadarView: View {
         metadata=(j["aircraft"] as? [String:[String:Any]])?[code] ?? [:]
         routeCache[routeKey(a)]=LocalRouteEntry(display:string(metadata["route"]),updated:Date())
     }
-    private func select(_ a:Aircraft,_ follow:Bool) {selected=a.id;following=follow;if follow,let c=coord(a){recenter(c)}}
+    private func select(_ a:Aircraft,_ follow:Bool) {if selected==a.id && !follow{selected=nil;expanded=false;following=false;return};expanded=false;selected=a.id;following=follow;if follow,let c=coord(a){recenter(c)}}
     private func recenter(_ c:CLLocationCoordinate2D) {camera = .region(MKCoordinateRegion(center:c,latitudinalMeters:120000,longitudinalMeters:120000))}
     private func poll() async {
         guard !base.isEmpty else {error="Configure your local tar1090 address in More.";return}

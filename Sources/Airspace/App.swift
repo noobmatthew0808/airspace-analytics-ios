@@ -13,7 +13,7 @@ extension View {
 }
 enum Tab: String, CaseIterable {
     case map="Map", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="More"
-    var icon:String {switch self {case .map:return "map";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "ellipsis"}}
+    var icon:String {switch self {case .map:return "antenna.radiowaves.left.and.right";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "ellipsis"}}
 }
 @main struct AirspaceApp: App {
     var body:some Scene {WindowGroup {RootView().preferredColorScheme(.dark).tint(SkyColors.accent)}}
@@ -23,42 +23,57 @@ struct RootView: View {
     @AppStorage("receiverURL") private var receiver=""
     @State private var tab:Tab = .map
     @State private var morePage:DashboardPage?
+    @State private var filterRequest=0
+    @State private var filterIndicator=false
     @AppStorage("keepScreenOn") private var keepScreenOn=false
+    private var navBar:some View {
+        HStack(spacing:4) {
+            ForEach(Tab.allCases,id:\.self) {t in
+                Button {
+                    if t == .map && tab == .map{filterRequest+=1;return}
+                    if tab==t && t == .more {morePage=nil};tab=t
+                } label:{
+                    VStack(spacing:2) {
+                        ZStack(alignment:.topTrailing) {
+                            Image(systemName:t == .map && tab == .map ? "line.3.horizontal.decrease":t.icon).font(.system(size:22))
+                            if t == .map && filterIndicator{Circle().fill(SkyColors.accent).frame(width:8,height:8).offset(x:3,y:-1)}
+                        }
+                        Text(t == .map && tab == .map ? "Filters":t.rawValue).font(.system(size:11,weight:.medium)).lineLimit(1)
+                    }.frame(maxWidth:.infinity).frame(height:52)
+                     .foregroundStyle(tab==t ? SkyColors.text : SkyColors.dim)
+                     .background(tab==t ? SkyColors.selected : .clear,in:Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits(tab==t ? .isSelected : [])
+            }
+        }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
+         .padding(.horizontal,12).padding(.bottom,12)
+    }
     var body:some View {
-        VStack(spacing:0) {
-            Group {
-                switch tab {
-                case .map: RadarView(base:receiver,analytics:analytics)
-                case .traffic: DashboardScreen(base:analytics,page:.traffic)
-                case .live: DashboardScreen(base:analytics,page:.live)
-                case .history: HistoryView(base:analytics,receiver:receiver)
-                case .alerts: DashboardScreen(base:analytics,page:.alerts)
-                case .more:
-                    if let page=morePage {
-                        DashboardScreen(base:analytics,page:page,onBack:{morePage=nil})
-                    } else {
-                        SettingsView(analytics:$analytics,receiver:$receiver,openPage:{morePage=$0})
-                    }
+        Group {
+            if tab == .map {
+                RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator)
+            } else {
+                VStack(spacing:0){
+                    Group{
+                        switch tab {
+                        case .map:EmptyView()
+                        case .traffic:DashboardScreen(base:analytics,page:.traffic)
+                        case .live:DashboardScreen(base:analytics,page:.live)
+                        case .history:HistoryView(base:analytics,receiver:receiver)
+                        case .alerts:DashboardScreen(base:analytics,page:.alerts)
+                        case .more:
+                            if let page=morePage{DashboardScreen(base:analytics,page:page,onBack:{morePage=nil})}
+                            else{SettingsView(analytics:$analytics,receiver:$receiver,openPage:{morePage=$0})}
+                        }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    navBar
                 }
-            }.frame(maxWidth:.infinity,maxHeight:.infinity)
-            HStack(spacing:4) {
-                ForEach(Tab.allCases,id:\.self) {t in
-                    Button {if tab==t && t == .more {morePage=nil};tab=t} label:{
-                        VStack(spacing:4) {
-                            Image(systemName:t.icon).font(.system(size:21))
-                            Text(t.rawValue).font(.caption2)
-                        }.frame(maxWidth:.infinity).frame(height:52)
-                         .foregroundStyle(tab==t ? SkyColors.text : SkyColors.dim)
-                         .background(tab==t ? SkyColors.selected : .clear,in:Capsule())
-                    }.buttonStyle(.plain).accessibilityAddTraits(tab==t ? .isSelected : [])
-                }
-            }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border,lineWidth:1))
-             .padding(.horizontal,12).padding(.vertical,8)
+            }
         }.background(SkyColors.bg.ignoresSafeArea())
          .onAppear {UIApplication.shared.isIdleTimerDisabled=keepScreenOn}
          .onChange(of:keepScreenOn){_,value in UIApplication.shared.isIdleTimerDisabled=value}
     }
 }
+
 struct ScreenHeader: View {
     let title:String
     var body:some View {Text(title).font(.title2.bold()).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,10)}
