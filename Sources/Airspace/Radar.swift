@@ -17,6 +17,7 @@ struct RadarView: View {
     @State private var backfillTask:Task<Void,Never>?
     @State private var planes:[Aircraft]=[]
     @State private var receiver:CLLocationCoordinate2D?
+    @AppStorage("showReceiverRings") private var showReceiverRings=true
     @State private var selected:String?
     @State private var following=false
     @State private var trace:[TracePoint]=[]
@@ -72,7 +73,11 @@ struct RadarView: View {
             Map(position:$camera,interactionModes:[.pan,.zoom]) {
                 if let receiver {
                     Annotation("Receiver",coordinate:receiver) {Image(systemName:"antenna.radiowaves.left.and.right").padding(7).background(SkyColors.card,in:Circle())}
-                    ForEach([20,50,100],id:\.self){ km in MapCircle(center:receiver,radius:Double(km)*1000).stroke(SkyColors.dim.opacity(0.45),lineWidth:1)}
+                    if showReceiverRings {
+                        ForEach([20,50,100],id:\.self){ km in
+                            MapPolyline(coordinates:RangeRings.outline(center:receiver,km:Double(km))).stroke(SkyColors.dim.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[5,5]))
+                        }
+                    }
                 }
                 ForEach(visible.filter{$0.id != selected}) {a in
                     if trailSeconds>0,let points=liveTrails[a.id],points.count>1 {
@@ -160,6 +165,7 @@ struct RadarView: View {
                     Section("Map appearance") {
                         Toggle("Dim other aircraft",isOn:$dimFiltered)
                         Toggle("Show non-aircraft",isOn:$showGroundObjects)
+                    Toggle("Receiver range rings",isOn:$showReceiverRings)
                         Toggle("Aircraft labels",isOn:$labels)
                         Text("Icon size: \(Int(iconScale*100))%")
                         Slider(value:$iconScale,in:0.5...1.5,step:0.1)
