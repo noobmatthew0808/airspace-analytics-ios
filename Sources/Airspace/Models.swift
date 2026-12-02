@@ -1,0 +1,115 @@
+import Foundation
+import CoreFoundation
+
+enum LANError: LocalizedError {
+    case invalidAddress, invalidResponse, http(Int), badPayload
+    var errorDescription: String? {
+        switch self {
+        case .invalidAddress: return "Enter a private IPv4 HTTP(S) server address in Settings."
+        case .invalidResponse: return "Invalid server response."
+        case .http(let code): return "Server returned HTTP \(code)."
+        case .badPayload: return "Unexpected server data."
+        }
+    }
+}
+enum LANAddress {
+    static func isPrivate(_ host: String) -> Bool {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) && ($0.count == 1 || !$0.hasPrefix("0")) }),
+              let a = Int(parts[0]), let b = Int(parts[1]), parts.allSatisfy({ Int($0).map { (0...255).contains($0) } ?? false }) else { return false }
+        return a == 10 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+    }
+    static func url(_ base: String, path: String, query: [String:String] = [:]) throws -> URL {
+        guard var c = URLComponents(string: base.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = c.scheme?.lowercased(), ["http","https"].contains(scheme),
+              let host = c.host, isPrivate(host), c.user == nil, c.password == nil,
+              c.query == nil, c.fragment == nil, path.hasPrefix("/"),
+              !path.contains("..") else { throw LANError.invalidAddress }
+        c.path = c.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        c.path = (c.path.isEmpty ? "" : "/" + c.path) + path
+        c.queryItems = query.isEmpty ? nil : query.sorted(by: {$0.key < $1.key}).map { URLQueryItem(name: $0.key, value: $0.value) }
+        guard let url = c.url else { throw LANError.invalidAddress }
+        return url
+    }
+}
+func number(_ raw: Any?) -> Double? {
+    guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
+    let value = n.doubleValue
+    return value.isFinite ? value : nil
+}
+func string(_ raw: Any?) -> String? {
+    guard let s = raw as? String else { return nil }
+    let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+}
+struct Aircraft: Identifiable {
+    let raw: [String:Any]
+    let id: String
+    init?(_ raw: [String:Any]) {
+        guard let id = string(raw["hex"]), !id.isEmpty else {return nil}
+        self.raw = raw; self.id = id.lowercased()
+    }
+    var registration: String? { string(raw["r"]) }
+    var callsign: String? { string(string(raw["flight"])?.replacingOccurrences(of:"@",with:"")) }
+    var type: String? { string(raw["t"]) }
+    var title: String { callsign ?? registration ?? id.uppercased() }
+    var lat: Double? { number(raw["lat"]).flatMap { (-90...90).contains($0) ? $0 : nil } }
+    var lon: Double? { number(raw["lon"]).flatMap { (-180...180).contains($0) ? $0 : nil } }
+    var heading: Double { number(raw["track"]) ?? number(raw["true_heading"]) ?? number(raw["mag_heading"]) ?? 0 }
+    var ground: Bool { string(raw["alt_baro"]) == "ground" }
+    var altitude: Double? { ground ? nil : number(raw["alt_baro"]) ?? number(raw["alt_geom"]) }
+    var speed: Double? { number(raw["gs"]) }
+    var flags: Int { Int(number(raw["dbFlags"]) ?? 0) }
+    var military: Bool { flags & 1 != 0 }
+    var emergency: Bool { ["7500","7600","7700"].contains(string(raw["squawk"]) ?? "") || (string(raw["emergency"]).map { $0 != "none" } ?? false) }
+    var icon: String { AircraftIcons.classify(type, string(raw["category"])) }
+    var nonAircraft: Bool { string(raw["category"])?.hasPrefix("C") == true || ["TWR","GND","GRND","SERV"].contains(type?.uppercased() ?? "") }
+    var altitudeText: String { ground ? "Ground" : altitude.map { "\(Int($0)) ft" } ?? "—" }
+    var validHex: Bool { id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil }
+    func matches(_ query: String) -> Bool {
+        let fields = [callsign,registration,type,id].compactMap{$0?.uppercased()}
+        return query.uppercased().split(whereSeparator:\.isWhitespace).allSatisfy { word in fields.contains { $0.contains(word) } }
+    }
+}
+struct TracePoint: Identifiable {
+    let time: Double, lat: Double, lon: Double
+    let altitude: Double?
+    let ground: Bool, newLeg: Bool
+    var id: Double { time }
+    static func parse(_ object: [String:Any]) -> [TracePoint] {
+        guard let base = number(object["timestamp"]), let rows = object["trace"] as? [[Any]] else {return []}
+        return rows.compactMap { row in
+            guard row.count >= 4, let t=number(row[0]), let lat=number(row[1]), let lon=number(row[2]), (-90...90).contains(lat), (-180...180).contains(lon) else {return nil}
+            return TracePoint(time:base+t,lat:lat,lon:lon,altitude:number(row[3]),ground:string(row[3]) == "ground",newLeg:row.count > 6 && Int(number(row[6]) ?? 0) & 2 != 0)
+        }.sorted { $0.time < $1.time }
+    }
+    static func merge(_ full: [TracePoint], _ recent: [TracePoint]) -> [TracePoint] {
+        let start = recent.first?.time ?? .infinity
+        return full.filter{$0.time < start} + recent
+    }
+}
+enum AltitudePalette {
+    // HSL stops from upstream Sky App Format.kt.
+    static func rgb(_ altitude: Double?, ground: Bool) -> (Double,Double,Double) {
+        if ground { return (140/255.0,140/255.0,140/255.0) }
+        guard let a = altitude else {return (176/255.0,176/255.0,176/255.0)}
+        let stops:[(Double,Double)] = [(0,20),(4000,50),(10000,120),(20000,185),(30000,225),(40000,285)]
+        var h = stops.last!.1
+        if a <= 0 { h = 20 } else {
+            for i in 1..<stops.count where a <= stops[i].0 {
+                let (x,y)=stops[i-1], (xx,yy)=stops[i]
+                h=y+(yy-y)*(a-x)/(xx-x); break
+            }
+        }
+        let c=(1-abs(2*0.55-1))*0.85, x=c*(1-abs((h/60).truncatingRemainder(dividingBy:2)-1)), m=0.55-c/2
+        let v:(Double,Double,Double)
+        switch h {case ..<60:v=(c,x,0);case ..<120:v=(x,c,0);case ..<180:v=(0,c,x);case ..<240:v=(0,x,c);case ..<300:v=(x,0,c);default:v=(c,0,x)}
+        return(v.0+m,v.1+m,v.2+m)
+    }
+}
+struct Analytics: Decodable {
+    struct Point: Decodable, Identifiable { let key: String, label: String; let value: Double?; let has_data: Bool?; var id:String {key} }
+    struct Breakdown: Decodable, Identifiable { let name:String, value:Double; var id:String{name} }
+    struct Coverage: Decodable {let sample_ratio:Double}
+    let total:Double, unique_aircraft:Int, estimated_flights:Int, observations:Int, series:[Point], breakdowns:[String:[Breakdown]], coverage:Coverage
+}

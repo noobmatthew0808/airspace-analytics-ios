@@ -1,0 +1,36 @@
+name: iOS compatibility build
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Sources/**','Tests/**','project.yml','scripts/generate-assets.py','.github/workflows/ios.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify reference and generate assets
+        run: |
+          python3 scripts/verify-reference.py
+          python3 scripts/generate-assets.py
+          brew install xcodegen
+          xcodegen generate
+      - name: Simulator unit tests
+        run: |
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x["isAvailable"]))')
+          xcodebuild -project AirspaceAnalytics.xcodeproj -scheme AirspaceAnalytics -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO test
+      - name: Build unsigned iPhone app
+        run: |
+          xcodebuild -project AirspaceAnalytics.xcodeproj -scheme AirspaceAnalytics -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build
+          mkdir -p build/ipa/Payload
+          ditto build/device/Build/Products/Release-iphoneos/AirspaceAnalytics.app build/ipa/Payload/AirspaceAnalytics.app
+          cd build/ipa
+          /usr/bin/zip -qry AirspaceAnalytics-0.1.0-compatibility.ipa Payload
+          unzip -tq AirspaceAnalytics-0.1.0-compatibility.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AirspaceAnalytics-compatibility-ipa
+          path: build/ipa/AirspaceAnalytics-0.1.0-compatibility.ipa
+          if-no-files-found: error
