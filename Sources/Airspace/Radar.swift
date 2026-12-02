@@ -122,7 +122,7 @@ struct RadarView: View {
         }
     }
     private func loadTrace(_ id:String) async {
-        let prefix="/data/traces/"+id.suffix(2)+"/trace_"
+        let prefix="/data/traces/"+String(id.suffix(2))+"/trace_"
         while !Task.isCancelled {
             async let f=try? LocalAPI.shared.json(base,prefix+"full_"+id+".json")
             async let r=try? LocalAPI.shared.json(base,prefix+"recent_"+id+".json")

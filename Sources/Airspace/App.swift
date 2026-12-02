@@ -60,7 +60,9 @@ struct ErrorCard: View {
 struct SettingsView: View {
     @Binding var analytics:String
     @Binding var receiver:String
-    @State private var a="",r="",status=""
+    @State private var a=""
+    @State private var r=""
+    @State private var status=""
     @State private var checking=false
     var body:some View {
         VStack(spacing:0) {

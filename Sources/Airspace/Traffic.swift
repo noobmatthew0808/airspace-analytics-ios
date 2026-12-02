@@ -3,14 +3,20 @@ import Charts
 
 struct TrafficView: View {
     let base:String
-    @State private var metric="aircraft",period="today",bucket="auto"
+    @State private var metric="aircraft"
+    @State private var period="today"
+    @State private var bucket="auto"
     @State private var line=false
     @State private var result:Analytics?
     @State private var error:String?
     @State private var busy=false
     @State private var filters=false
-    @State private var category="all",type="all",airline="all",icao="all"
-    @State private var start=Date().addingTimeInterval(-86400),end=Date()
+    @State private var category="all"
+    @State private var type="all"
+    @State private var airline="all"
+    @State private var icao="all"
+    @State private var start=Date().addingTimeInterval(-86400)
+    @State private var end=Date()
     private var key:String {[base,metric,period,bucket,filters ? category : "",filters ? type : "",filters ? airline : "",filters ? icao : "",String(start.timeIntervalSince1970),String(end.timeIntervalSince1970)].joined(separator:"|")}
     var body:some View {
         VStack(spacing:0) {
