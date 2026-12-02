@@ -29,12 +29,23 @@ struct RadarView: View {
     @State private var showLayers=false
     @AppStorage("quickFilterPresets") private var presetData=Data()
     @State private var presetName=""
+    @AppStorage("advancedFilterData") private var advancedData=Data()
+    @State private var advanced:[SavedAdvancedFilter]=[]
+    @State private var advancedMatchers:[AdvancedRules.Matcher]=[]
+    @State private var showAdvanced=false
     @AppStorage("mapLabels") private var labels=true
     @State private var expanded=false
     private var positioned:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (number($0.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !$0.nonAircraft) }}
-    private var visible:[Aircraft] {positioned.filter {dimFiltered || filter.matches($0)}}
+    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0)}}
     private var matchCount:Int {positioned.filter{filter.matches($0)}.count}
     private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
+    private func matches(_ a:Aircraft)->Bool {
+        filter.matches(a) && (advancedMatchers.isEmpty || advancedMatchers.contains{$0(RuleContext(aircraft:a))})
+    }
+    private func updateAdvanced() {
+        advancedMatchers=advanced.filter{$0.enabled}.compactMap{try? $0.compiled()}
+        if let data=try? JSONEncoder().encode(advanced){advancedData=data}
+    }
     private var presets:[NamedQuickFilter] {(try? JSONDecoder().decode([NamedQuickFilter].self,from:presetData)) ?? []}
     private var style:MapStyle {switch mapStyle {case "Satellite":return .imagery;case "Hybrid":return .hybrid;default:return .standard(elevation:.flat,emphasis:.muted,pointsOfInterest:.excludingAll,showsTraffic:false)}}
     private func setPresets(_ list:[NamedQuickFilter]){if let data=try? JSONEncoder().encode(list){presetData=data}}
@@ -51,7 +62,7 @@ struct RadarView: View {
                 }
                 ForEach(visible.filter{$0.id != selected}) {a in
                     if trailSeconds>0,let points=liveTrails[a.id],points.count>1 {
-                        MapPolyline(coordinates:points.map(coordinate)).stroke(filter.matches(a) ? SkyColors.altitude(a.altitude,a.ground).opacity(0.55):SkyColors.dim.opacity(0.22),lineWidth:1.5)
+                        MapPolyline(coordinates:points.map(coordinate)).stroke(matches(a) ? SkyColors.altitude(a.altitude,a.ground).opacity(0.55):SkyColors.dim.opacity(0.22),lineWidth:1.5)
                     }
                 }
                 if headingCoords.count>1 {MapPolyline(coordinates:headingCoords).stroke(SkyColors.accent,style:StrokeStyle(lineWidth:2,dash:[5,4]))}
@@ -68,10 +79,10 @@ struct RadarView: View {
                             VStack(spacing:1) {
                                 Image("ac_"+a.icon).renderingMode(.template).resizable().scaledToFit()
                                     .frame(width:28*CGFloat(iconScale*(AircraftIcons.scales[a.icon] ?? 1)),height:28*CGFloat(iconScale*(AircraftIcons.scales[a.icon] ?? 1)))
-                                    .foregroundStyle(filter.matches(a) ? SkyColors.altitude(a.altitude,a.ground) : SkyColors.dim.opacity(0.45))
+                                    .foregroundStyle(matches(a) ? SkyColors.altitude(a.altitude,a.ground) : SkyColors.dim.opacity(0.45))
                                     .rotationEffect(.degrees(a.heading)).padding(3)
                                     .background(a.id==selected ? SkyColors.selected : .clear,in:Circle())
-                                if labels && filter.matches(a) {Text(mapLabel(a)).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(.white).padding(2).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:3))}
+                                if labels && matches(a) {Text(mapLabel(a)).font(.system(size:9,weight:.semibold,design:.monospaced)).foregroundStyle(.white).padding(2).background(.black.opacity(0.65),in:RoundedRectangle(cornerRadius:3))}
                             }.onTapGesture { select(a,false) }.onLongPressGesture {select(a,true)}
                             .accessibilityLabel(a.title+" "+a.altitudeText)
                         }
@@ -85,7 +96,7 @@ struct RadarView: View {
                         if let last {Text("Updated \(last.formatted(date:.omitted,time:.standard))").font(.caption2).foregroundStyle(SkyColors.dim)}
                     }
                     Spacer()
-                    Button {showFilters=true} label:{Image(systemName:filter.active ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title2)}
+                    Button {showFilters=true} label:{Image(systemName:(filter.active || !advancedMatchers.isEmpty) ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle").font(.title2)}
                     Button {showLayers=true} label:{Image(systemName:"square.3.layers.3d").font(.title2)}
                     Button {if let receiver {recenter(receiver)}} label:{Image(systemName:"location").font(.title2)}
                 }.skyCard()
@@ -138,7 +149,8 @@ struct RadarView: View {
                         TextField("Filter name",text:$presetName)
                         Button("Save current filter"){let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{return};setPresets(presets+[NamedQuickFilter(name:name,filter:filter)]);presetName=""}.disabled(presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
-                    Button("Reset filters"){filter=MapFilter()}
+                    Button("Advanced rule filters"){showFilters=false;showAdvanced=true}
+                    Button("Reset quick filters"){filter=MapFilter()}
                 }.navigationTitle("Map filters").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){showFilters=false}}}
             }.presentationDetents([.medium,.large])
         }.sheet(isPresented:$expanded) {
@@ -163,7 +175,11 @@ struct RadarView: View {
                     }
                 }.navigationTitle(active?.title ?? "Aircraft").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){expanded=false}}}
             }.presentationDetents([.medium,.large])
-        }.sheet(isPresented:$showLayers) {
+        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
+         .onAppear{advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced()}
+         .onChange(of:advancedData){_,_ in}
+         .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
+         .sheet(isPresented:$showLayers) {
             NavigationStack {
                 Form {
                     Picker("Map style",selection:$mapStyle){ForEach(["Standard","Satellite","Hybrid"],id:\.self){Text($0)}}
