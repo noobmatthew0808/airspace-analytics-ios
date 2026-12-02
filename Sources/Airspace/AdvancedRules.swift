@@ -26,7 +26,9 @@ struct RuleContext {
         case "destination_country":return [val(last,"countryiso2")].compactMap{$0}
         case "route":
             guard !airports.isEmpty else {return []}
-            return [airports.map{string($0["icao"]) ?? ""}.joined(separator:"-"),airports.map{string($0["iata"]) ?? string($0["icao"]) ?? ""}.joined(separator:"-")]
+            let icao=airports.compactMap{string($0["icao"])}
+            let alternate=airports.compactMap{string($0["iata"]) ?? string($0["icao"])}
+            return [icao.count==airports.count ? icao.joined(separator:"-"):nil,alternate.count==airports.count ? alternate.joined(separator:"-"):nil].compactMap{$0}
         default:return []
         }
     }
@@ -72,19 +74,19 @@ enum AdvancedRules {
                 if cmp=="exists" {let want=try boolean(v);matcher={c in c.texts(field).contains{!$0.isEmpty}==want}}
                 else {
                     let raw=(v as? [String]) ?? (v as? String).map{[$0]} ?? []
-                    let vals=raw.map{$0.trimmingCharacters(in:.whitespacesAndNewlines).lowercased()}.filter{!$0.isEmpty}
+                    let vals=raw.map{$0.trimmingCharacters(in:.whitespacesAndNewlines)}.filter{!$0.isEmpty}
                     guard !vals.isEmpty else{throw RuleError.invalid("Text comparison requires a value")}
                     let test:(String)->Bool
                     switch cmp {
-                    case "eq","in":test={vals.contains($0.lowercased())}
-                    case "contains":test={s in vals.contains{ s.lowercased().contains($0)}}
+                    case "eq","in":test={s in vals.contains{$0.caseInsensitiveCompare(s) == .orderedSame}}
+                    case "contains":test={s in vals.contains{ s.lowercased().contains($0.lowercased())}}
                     case "glob","regex":
                         let pattern=vals.map{p in cmp=="glob" ? "^"+p.map{c in c=="*" ? ".*":c=="?" ? ".":NSRegularExpression.escapedPattern(for:String(c))}.joined()+"$":"(?:"+p+")"}.joined(separator:"|")
                         let regex=try NSRegularExpression(pattern:pattern,options:.caseInsensitive)
                         test={s in regex.firstMatch(in:s,range:NSRange(s.startIndex...,in:s)) != nil}
                     case "between":
                         guard vals.count==2 else{throw RuleError.invalid("Between requires two bounds")}
-                        test={s in let l=s.lowercased();return l.count==vals[0].count && l.count==vals[1].count && l>=vals[0] && l<=vals[1]}
+                        test={s in let l=s.lowercased();return l.count==vals[0].count && l.count==vals[1].count && l>=vals[0].lowercased() && l<=vals[1].lowercased()}
                     default:throw RuleError.invalid("Invalid text comparison")
                     }
                     matcher={c in c.texts(field).contains{!$0.isEmpty && test($0)}}

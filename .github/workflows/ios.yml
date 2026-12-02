@@ -1,11 +1,11 @@
-name: iOS compatibility build
+name: iOS integration preview
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['Sources/**','Tests/**','project.yml','scripts/generate-assets.py','.github/workflows/ios.yml']
+    paths: ['Sources/**','Tests/**','project.yml','scripts/**','.github/workflows/ios.yml']
 permissions:
-  contents: read
+  contents: write
 concurrency:
   group: ios-build-${{ github.ref }}
   cancel-in-progress: true
@@ -20,7 +20,16 @@ jobs:
           brew install xcodegen librsvg
           python3 scripts/generate-assets.py
           xcodegen generate
-      - name: Simulator unit tests
+      - name: Start isolated original-backend fixture
+        run: |
+          git init -q "$RUNNER_TEMP/original"
+          git -C "$RUNNER_TEMP/original" fetch --depth=1 https://github.com/noobmatthew0808/airspace-analytics.git 4f3663b5c6a8e44d43bd4c1f5786f861b54edb6f
+          git -C "$RUNNER_TEMP/original" checkout --detach FETCH_HEAD
+          python3 scripts/check-backend-baseline.py "$RUNNER_TEMP/original"
+          python3 scripts/serve-fixture.py "$RUNNER_TEMP/original" > "$RUNNER_TEMP/airspace-fixture.log" 2>&1 &
+          for i in {1..30}; do if curl -fsS http://127.0.0.1:18088/api/health >/dev/null; then exit 0; fi; sleep 1; done
+          cat "$RUNNER_TEMP/airspace-fixture.log"; exit 1
+      - name: Simulator unit and integration tests
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x["isAvailable"]))')
           xcodebuild -project AirspaceAnalytics.xcodeproj -scheme AirspaceAnalytics -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO test
@@ -30,10 +39,17 @@ jobs:
           mkdir -p build/ipa/Payload
           ditto build/device/Build/Products/Release-iphoneos/AirspaceAnalytics.app build/ipa/Payload/AirspaceAnalytics.app
           cd build/ipa
-          /usr/bin/zip -qry AirspaceAnalytics-0.1.0-compatibility.ipa Payload
-          unzip -tq AirspaceAnalytics-0.1.0-compatibility.ipa
+          /usr/bin/zip -qry AirspaceAnalytics-0.2.0-preview.ipa Payload
+          unzip -tq AirspaceAnalytics-0.2.0-preview.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AirspaceAnalytics-compatibility-ipa
-          path: build/ipa/AirspaceAnalytics-0.1.0-compatibility.ipa
+          name: AirspaceAnalytics-integration-ipa
+          path: build/ipa/AirspaceAnalytics-0.2.0-preview.ipa
           if-no-files-found: error
+
+      - name: Publish tested preview IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="ios-preview-0.2.0-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/ipa/AirspaceAnalytics-0.2.0-preview.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.2.0 integration preview (build ${GITHUB_RUN_NUMBER})" --notes "Unsigned IPA for LiveContainer compatibility testing. Native MapKit with existing local analytics web components. Simulator and fixture checks passed; actual iPhone and receiver not verified. Not a full-native feature-parity release."
