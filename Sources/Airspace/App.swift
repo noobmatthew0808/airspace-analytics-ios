@@ -12,8 +12,8 @@ extension View {
     func skyCard()->some View {padding(14).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:16))}
 }
 enum Tab: String, CaseIterable {
-    case map="Map", traffic="Traffic", history="History", alerts="Alerts", more="More"
-    var icon:String {switch self {case .map:return "map";case .traffic:return "chart.bar.xaxis";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "ellipsis"}}
+    case map="Map", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="More"
+    var icon:String {switch self {case .map:return "map";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "ellipsis"}}
 }
 @main struct AirspaceApp: App {
     var body:some Scene {WindowGroup {RootView().preferredColorScheme(.dark).tint(SkyColors.accent)}}
@@ -22,20 +22,28 @@ struct RootView: View {
     @AppStorage("analyticsURL") private var analytics=""
     @AppStorage("receiverURL") private var receiver=""
     @State private var tab:Tab = .map
+    @State private var morePage:DashboardPage?
+    @AppStorage("keepScreenOn") private var keepScreenOn=false
     var body:some View {
         VStack(spacing:0) {
             Group {
                 switch tab {
                 case .map: RadarView(base:receiver)
-                case .traffic: TrafficView(base:analytics)
+                case .traffic: DashboardScreen(base:analytics,page:.traffic)
+                case .live: DashboardScreen(base:analytics,page:.live)
                 case .history: HistoryView(base:analytics)
-                case .alerts: AlertsOverview(base:analytics)
-                case .more: SettingsView(analytics:$analytics,receiver:$receiver)
+                case .alerts: DashboardScreen(base:analytics,page:.alerts)
+                case .more:
+                    if let page=morePage {
+                        DashboardScreen(base:analytics,page:page,onBack:{morePage=nil})
+                    } else {
+                        SettingsView(analytics:$analytics,receiver:$receiver,openPage:{morePage=$0})
+                    }
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             HStack(spacing:4) {
                 ForEach(Tab.allCases,id:\.self) {t in
-                    Button {tab=t} label:{
+                    Button {if tab==t && t == .more {morePage=nil};tab=t} label:{
                         VStack(spacing:4) {
                             Image(systemName:t.icon).font(.system(size:21))
                             Text(t.rawValue).font(.caption2)
@@ -47,6 +55,8 @@ struct RootView: View {
             }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border,lineWidth:1))
              .padding(.horizontal,12).padding(.vertical,8)
         }.background(SkyColors.bg.ignoresSafeArea())
+         .onAppear {UIApplication.shared.isIdleTimerDisabled=keepScreenOn}
+         .onChange(of:keepScreenOn){_,value in UIApplication.shared.isIdleTimerDisabled=value}
     }
 }
 struct ScreenHeader: View {
@@ -60,7 +70,8 @@ struct ErrorCard: View {
 struct SettingsView: View {
     @Binding var analytics:String
     @Binding var receiver:String
-    @State private var a=""
+    var openPage:(DashboardPage)->Void
+    @AppStorage("keepScreenOn") private var keepScreenOn=false    @State private var a=""
     @State private var r=""
     @State private var status=""
     @State private var checking=false
@@ -94,10 +105,11 @@ struct SettingsView: View {
                         if checking {ProgressView()}
                         if !status.isEmpty {Text(status).font(.caption)}
                     }.skyCard()
-                    if let url=try? LANAddress.url(analytics,path:"/") {
-                        Link(destination:url) {Label("Existing website (all controls)",systemImage:"safari").frame(maxWidth:.infinity,alignment:.leading)}.skyCard()
+                    ForEach([DashboardPage.home,.flights,.settings,.database],id:\.self){page in
+                        Button {openPage(page)} label:{HStack{Label(page.title,systemImage:page.icon);Spacer();Image(systemName:"chevron.right").foregroundStyle(SkyColors.dim)}.skyCard()}.buttonStyle(.plain)
                     }
-                    Text("Development build · local connection only. Full feature parity is not yet implemented.").font(.caption).foregroundStyle(SkyColors.dim)
+                    Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()
+                    Text("Local connection · Integration preview").font(.caption).foregroundStyle(SkyColors.dim)
                 }.padding(16)
             }
         }.onAppear {a=analytics;r=receiver}
