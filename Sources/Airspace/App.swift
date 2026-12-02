@@ -75,7 +75,7 @@ struct SettingsView: View {
                         TextField("http://192.168.x.x:8088",text:$a).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         Divider()
                         Text("tar1090").foregroundStyle(SkyColors.dim).font(.caption)
-                        TextField("http://192.168.x.x:1099/map",text:$r).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        TextField("http://192.168.x.x:1090",text:$r).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                         Button("Save and test") {
                             do {
                                 _=try LANAddress.url(a,path:"/api/health");_=try LANAddress.url(r,path:"/data/receiver.json")
