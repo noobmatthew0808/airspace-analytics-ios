@@ -1,0 +1,33 @@
+name: Original backend baseline regression
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/backend-baseline.yml','reference/baselines.json','scripts/check-backend-baseline.py']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Retrieve pinned public backend without changing it
+        run: |
+          git init -q /tmp/airspace-original
+          git -C /tmp/airspace-original fetch --depth=1 https://github.com/noobmatthew0808/airspace-analytics.git 4f3663b5c6a8e44d43bd4c1f5786f861b54edb6f
+          git -C /tmp/airspace-original checkout -q --detach FETCH_HEAD
+          python3 scripts/check-backend-baseline.py /tmp/airspace-original
+      - name: Full original Python tests
+        working-directory: /tmp/airspace-original
+        run: |
+          python3 -m compileall -q backend tests scripts
+          python3 -m unittest discover -s tests -t . -q
+      - name: Original JS and shell tests
+        working-directory: /tmp/airspace-original
+        run: |
+          for file in frontend/*.js; do node --check "$file"; done
+          for file in tests/*.cjs; do node "$file"; done
+          bash -n scripts/install.sh scripts/install-wifi-switch.sh
