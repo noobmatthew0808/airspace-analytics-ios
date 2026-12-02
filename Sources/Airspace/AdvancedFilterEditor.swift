@@ -1,7 +1,13 @@
 import SwiftUI
+import MapKit
 struct AdvancedFilterEditor:View {
     @Environment(\.dismiss) private var dismiss
     @Binding var saved:[SavedAdvancedFilter]
+    var aircraft:[Aircraft]=[]
+    var receiver:CLLocationCoordinate2D?=nil
+    @State private var visualRule=false
+    @State private var visualArea=false
+    @State private var showJSON=false
     @State private var draft=SavedAdvancedFilter(name:"",ruleJSON:"{\"op\":\"all\",\"items\":[{\"field\":\"military\",\"cmp\":\"is\"}]}")
     @State private var error:String?
     var body:some View {
@@ -14,16 +20,17 @@ struct AdvancedFilterEditor:View {
                 }
                 Section("Rule editor") {
                     TextField("Filter name",text:$draft.name)
-                    TextEditor(text:$draft.ruleJSON).font(.system(.caption,design:.monospaced)).frame(minHeight:140).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    Text("Use all/any groups, field, cmp, value and optional not. Supports the original Sky App rule format.").font(.caption).foregroundStyle(SkyColors.dim)
+                    Button("Edit conditions"){visualRule=true}
+                    Toggle("Advanced JSON",isOn:$showJSON)
+                    if showJSON {TextEditor(text:$draft.ruleJSON).font(.system(.caption,design:.monospaced)).frame(minHeight:140).autocorrectionDisabled().textInputAutocapitalization(.never)}
                     Menu("Insert example") {
                         Button("Military"){draft.ruleJSON="{\"op\":\"all\",\"items\":[{\"field\":\"military\",\"cmp\":\"is\"}]}"}
                         Button("Aircraft type and altitude"){draft.ruleJSON="{\"op\":\"all\",\"items\":[{\"field\":\"type\",\"cmp\":\"in\",\"value\":[\"A388\",\"B744\"]},{\"field\":\"alt\",\"cmp\":\"lt\",\"value\":15000}]}"}
                     }
                 }
                 Section("Area (optional)") {
-                    TextEditor(text:$draft.regionJSON).font(.system(.caption,design:.monospaced)).frame(minHeight:95).autocorrectionDisabled().textInputAutocapitalization(.never)
-                    Text("Circle: {\"type\":\"circle\",\"center\":[lat,lon],\"radius_km\":25}. Polygon: {\"type\":\"polygon\",\"points\":[[lat,lon],…]}.").font(.caption).foregroundStyle(SkyColors.dim)
+                    Button(draft.regionJSON.isEmpty ? "Select map area":"Edit map area"){visualArea=true}
+                    if showJSON{TextEditor(text:$draft.regionJSON).font(.system(.caption,design:.monospaced)).frame(minHeight:95).autocorrectionDisabled().textInputAutocapitalization(.never)}
                     Button("Clear area"){draft.regionJSON=""}
                 }
                 if let error{Text(error).foregroundStyle(.red)}
@@ -36,7 +43,9 @@ struct AdvancedFilterEditor:View {
                     }catch{self.error=error.localizedDescription}
                 }
                 Button("New rule"){draft=SavedAdvancedFilter(name:"",ruleJSON:"{\"op\":\"all\",\"items\":[{\"field\":\"military\",\"cmp\":\"is\"}]}");error=nil}
-            }.navigationTitle("Advanced filters").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
+            }.sheet(isPresented:$visualRule){VisualRuleEditor(json:$draft.ruleJSON,aircraft:aircraft)}
+             .sheet(isPresented:$visualArea){VisualAreaEditor(json:$draft.regionJSON,receiver:receiver)}
+             .navigationTitle("Advanced filters").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
         }
     }
 }

@@ -199,7 +199,7 @@ struct RadarView: View {
                     }
                 }.navigationTitle(active?.title ?? "Aircraft").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){expanded=false}}}
             }.presentationDetents([.medium,.large])
-        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
+        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced,aircraft:planes,receiver:receiver)}
          .onAppear{
             advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced()
             filter=(try? JSONDecoder().decode(MapFilter.self,from:quickData)) ?? MapFilter()
