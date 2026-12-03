@@ -178,7 +178,7 @@ struct RadarView: View {
             }
     }
     private var mapScene:some View {
-        ZStack(alignment:.top){mapSurface;mapChrome;aircraftOverlay}
+        ZStack(alignment:.top){mapSurface.transaction{$0.animation=nil};mapChrome;aircraftOverlay}
     }
     private var filterSheet:some View {
             ScrollView {
@@ -302,7 +302,7 @@ struct RadarView: View {
             .sheet(isPresented:$showPast){HistoryView(base:analytics,receiver:base,initialQuery:active?.id ?? "")}
     }
     private var pollID:String{[base,String(describing:phase),String(isActive)].joined(separator:"|")}
-    private var routeID:String{[pollID,String(advancedMatchers.count),labelFields].joined(separator:"|")}
+    private var routeID:String{[pollID,analytics].joined(separator:"|")}
     private var traceID:String{[selected ?? "",String(isActive)].joined(separator:"|")}
     private func refreshSelection() async {
         guard let a=active,a.validHex,!fixture else{return}
@@ -407,20 +407,64 @@ struct RadarView: View {
         return [identity,route,parts.joined(separator:" ")].filter{!$0.isEmpty}.joined(separator:"\n")
     }
     private func routeKey(_ a:Aircraft)->String {a.id+"|"+(a.callsign ?? "")}
+    private func selectionMetadata(_ a:Aircraft)->[String:Any] {
+        var result=enriched[a.id] ?? [:]
+        // Route identity includes the current callsign, not just the airframe.
+        result.removeValue(forKey:"route")
+        if let route=routeCache[routeKey(a)]?.display{result["route"]=route}
+        return result
+    }
+    private func acceptDetails(_ row:[String:Any],for a:Aircraft,at now:Date) {
+        let key=routeKey(a)
+        let display=string(row["route"])
+        if display != nil || routeCache[key]?.display==nil {
+            routeCache[key]=LocalRouteEntry(display:display,updated:now)
+        }
+        var merged=enriched[a.id] ?? [:]
+        for (field,value) in row where field != "route" && !(value is NSNull) {
+            if let s=value as? String,s.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{continue}
+            merged[field]=value
+        }
+        if !NSDictionary(dictionary:merged).isEqual(NSDictionary(dictionary:enriched[a.id] ?? [:])){enriched[a.id]=merged}
+        if let current=active,routeKey(current)==key {
+            var next=metadata
+            for (field,value) in selectionMetadata(current){next[field]=value}
+            if !NSDictionary(dictionary:next).isEqual(NSDictionary(dictionary:metadata)){metadata=next}
+        }
+    }
     private func pollRoutes() async {
+        var attempted:[String:Date]=[:]
         while !Task.isCancelled {
-            if !analytics.isEmpty && (labelFields.contains("route") || advanced.contains(where:{$0.enabled && ($0.ruleJSON.contains("route") || $0.ruleJSON.contains("origin") || $0.ruleJSON.contains("destination"))})) {
+            if !analytics.isEmpty {
                 let now=Date()
-                let batch=Array(positioned.filter{$0.validHex && $0.callsign != nil && (routeCache[routeKey($0)].map{now.timeIntervalSince($0.updated)>120} ?? true)}.prefix(60))
+                let candidates=planes.filter{a in
+                    guard a.validHex,a.callsign != nil else{return false}
+                    let k=routeKey(a),cached=routeCache[k]
+                    return SkyRouteWarmup.due(updated:cached?.updated,hasRoute:cached?.display != nil,attempted:attempted[k],now:now)
+                }.sorted{a,b in
+                    // Selected first, then positioned aircraft, then new arrivals before refreshes.
+                    if (a.id==selected) != (b.id==selected){return a.id==selected}
+                    let aNew=routeCache[routeKey(a)]==nil,bNew=routeCache[routeKey(b)]==nil
+                    if aNew != bNew{return aNew}
+                    let ap=a.lat != nil && a.lon != nil,bp=b.lat != nil && b.lon != nil
+                    if ap != bp{return ap}
+                    return a.id<b.id
+                }
+                let batch=Array(candidates.prefix(24))
                 if !batch.isEmpty {
+                    for a in batch{attempted[routeKey(a)]=now}
                     let items=batch.map{$0.id.uppercased()+":"+($0.callsign ?? "")}.joined(separator:",")
                     if let data=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":items]),!Task.isCancelled,let rows=data["aircraft"] as? [String:[String:Any]] {
-                        for a in batch {let row=rows[a.id.uppercased()] ?? [:];routeCache[routeKey(a)]=LocalRouteEntry(display:string(row["route"]),updated:now);enriched[a.id]=row}
+                        for a in batch {if let row=rows[a.id.uppercased()]{acceptDetails(row,for:a,at:Date())}}
                     }
                 }
-                routeCache=routeCache.filter{now.timeIntervalSince($0.value.updated)<900}
+                if attempted.count>1024{attempted=attempted.filter{now.timeIntervalSince($0.value)<900}}
+                let stale=routeCache.filter{now.timeIntervalSince($0.value.updated)>=900}.map(\.key)
+                if !stale.isEmpty{for k in stale{routeCache.removeValue(forKey:k)}}
+                if enriched.count>1024{let current=Set(planes.map(\.id));enriched=enriched.filter{current.contains($0.key)}}
             }
-            do {try await Task.sleep(for:.seconds(30))}catch{return}
+            // One bounded batch in flight. New callsigns become eligible immediately.
+            do {try await Task.sleep(for:.seconds(2))}catch{return}
         }
     }
     private func fetchPhoto(_ a:Aircraft) async {
@@ -457,16 +501,30 @@ struct RadarView: View {
         }
     }
     private func fetchMetadata(_ a:Aircraft) async {
+        let key=routeKey(a)
         let code=a.id.uppercased()
-        let query=code+(a.callsign.map{":"+String($0)} ?? "")
-        guard let j=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":query]),!Task.isCancelled,selected==a.id else{return}
-        metadata=(j["aircraft"] as? [String:[String:Any]])?[code] ?? [:]
-        routeCache[routeKey(a)]=LocalRouteEntry(display:string(metadata["route"]),updated:Date())
-        if let details=try? await LocalAPI.shared.json(analytics,"/api/aircraft/"+a.id),!Task.isCancelled,selected==a.id,let historic=details["aircraft"] as? [String:Any]{for (k,v) in historic where string(metadata[k])==nil{metadata[k]=v}}
-        enriched[a.id]=metadata
+        if routeCache[key]?.display==nil || enriched[a.id]==nil {
+            let query=code+(a.callsign.map{":"+String($0)} ?? "")
+            if let j=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":query]),
+               !Task.isCancelled,let row=(j["aircraft"] as? [String:[String:Any]])?[code] {
+                acceptDetails(row,for:a,at:Date())
+            }
+        }
+        guard !Task.isCancelled,let current=active,routeKey(current)==key else{return}
+        if a.registration==nil || a.type==nil || string(a.raw["desc"])==nil {
+            if let details=try? await LocalAPI.shared.json(analytics,"/api/aircraft/"+a.id),!Task.isCancelled,
+               let current=active,routeKey(current)==key,let historic=details["aircraft"] as? [String:Any]{
+                var merged=metadata
+                for (k,v) in historic where k != "route" && string(merged[k])==nil{merged[k]=v}
+                if !NSDictionary(dictionary:merged).isEqual(NSDictionary(dictionary:metadata)){metadata=merged}
+                var identity=enriched[a.id] ?? [:]
+                for (k,v) in historic where k != "route" && string(identity[k])==nil{identity[k]=v}
+                enriched[a.id]=identity
+            }
+        }
     }
     private func dismissAircraft(){selected=nil;expanded=false;following=false;trace=[];photo=nil;photoHex=nil;metadata=[:]}
-    private func select(_ a:Aircraft,_ follow:Bool) {if selected != a.id{expanded=false;trace=liveTrails[a.id] ?? [];photo=nil;photoHex=nil;metadata=enriched[a.id] ?? [:]};selected=a.id;following=follow;if follow,let c=coord(a){followPosition(c)}}
+    private func select(_ a:Aircraft,_ follow:Bool) {if selected != a.id{expanded=false;trace=liveTrails[a.id] ?? [];photo=nil;photoHex=nil;metadata=selectionMetadata(a)};selected=a.id;following=follow;if follow,let c=coord(a){followPosition(c)}}
     private func followPosition(_ c:CLLocationCoordinate2D){if let r=cameraRegion{withAnimation(.linear(duration:0.9)){camera = .region(MKCoordinateRegion(center:c,span:r.span))}}else{recenter(c)}}
     private func recenter(_ c:CLLocationCoordinate2D) {camera = .region(MKCoordinateRegion(center:c,latitudinalMeters:120000,longitudinalMeters:120000))}
     private func poll() async {

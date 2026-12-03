@@ -48,7 +48,7 @@ struct RootView: View {
                 }.buttonStyle(.plain).accessibilityIdentifier("tab-"+t.rawValue.lowercased()).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
             }
         }.padding(6).frame(maxWidth:528).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
-         .padding(.horizontal,12).padding(.bottom,12)
+         .padding(.horizontal,12).padding(.bottom,2)
     }
     var body:some View {
         ZStack(alignment:.bottom){

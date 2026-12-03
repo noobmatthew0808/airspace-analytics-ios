@@ -124,6 +124,14 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(SkyFormat.messageAge(nil),"Last msg —")
         XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:80,predicted:100),.collapsed)
     }
+    func testRouteWarmupCadence(){
+        let now=Date(timeIntervalSince1970:1000)
+        XCTAssertTrue(SkyRouteWarmup.due(updated:nil,hasRoute:false,attempted:nil,now:now))
+        XCTAssertFalse(SkyRouteWarmup.due(updated:nil,hasRoute:false,attempted:now.addingTimeInterval(-2),now:now))
+        XCTAssertTrue(SkyRouteWarmup.due(updated:now.addingTimeInterval(-31),hasRoute:false,attempted:nil,now:now))
+        XCTAssertFalse(SkyRouteWarmup.due(updated:now.addingTimeInterval(-31),hasRoute:true,attempted:nil,now:now))
+        XCTAssertTrue(SkyRouteWarmup.due(updated:now.addingTimeInterval(-181),hasRoute:true,attempted:nil,now:now))
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

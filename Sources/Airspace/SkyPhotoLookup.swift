@@ -44,7 +44,7 @@ actor SkyPhotoLookup {
         for path in paths {
         guard !Task.isCancelled,let url=URL(string:"https://api.planespotters.net/pub/photos/"+path) else{return nil}
         do{
-            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.2 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
+            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.3 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
             let (bytes,response)=try await session.data(for:request)
             guard !Task.isCancelled,(response as? HTTPURLResponse)?.statusCode==200,
                   let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{continue}
@@ -88,7 +88,7 @@ struct SkyPhotoView:View {
         GeometryReader{g in
             ZStack{
                 SkyColors.card
-                if let image=image ?? SkyPhotoImages.shared.cachedImage(url){Image(uiImage:image).resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()}
+                if let image=image ?? SkyPhotoImages.shared.cachedImage(url) ?? fallback.flatMap({SkyPhotoImages.shared.cachedImage($0)}){Image(uiImage:image).resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()}
                 else if failed{Image(systemName:"photo").foregroundStyle(SkyColors.dim)}
                 else{ProgressView().controlSize(.small)}
             }
