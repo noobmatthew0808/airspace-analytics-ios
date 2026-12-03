@@ -247,7 +247,6 @@ struct SkyAircraftPanel:View {
         }else{scrollContent}
     }
     private var scrollContent:some View {
-        GeometryReader{viewport in
         ScrollView {
             VStack(alignment:.leading,spacing:8){
                         if expanded{metrics.padding(.horizontal,-12)}
@@ -275,9 +274,8 @@ struct SkyAircraftPanel:View {
                         SkyDetailSection(title:"All ADS-B fields",open:false){
                             SkyTileGrid(values:displayed.raw.keys.sorted().map{($0,String(describing:displayed.raw[$0] ?? "–"))})
                         }
-            }.padding(.horizontal,12).padding(.bottom,max(72+bottomInset,viewport.size.height-44))
+            }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
              .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
-        }
         }
     }
     private func setScrolling(_ busy:Bool){
