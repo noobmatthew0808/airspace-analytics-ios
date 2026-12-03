@@ -31,6 +31,7 @@ struct SkyTile:View,Equatable {
     var markerColor:Color=SkyColors.dim
     var secondary:String?=nil
     var flag:String?=nil
+    var secondaryLines:Int=1
     var body:some View {
         VStack(alignment:.leading,spacing:3) {
             Text(label.uppercased()).font(.system(size:11,weight:.medium)).tracking(0.4).foregroundStyle(SkyColors.dim).lineLimit(1)
@@ -39,8 +40,8 @@ struct SkyTile:View,Equatable {
                 Text(value ?? "–").font(.system(size:16,weight:.medium)).lineLimit(2).minimumScaleFactor(0.75)
                 if let flag{Text(flag).font(.system(size:13)).accessibilityHidden(true)}
             }
-            if let secondary{Text(secondary).font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1).minimumScaleFactor(0.8)}
-        }.padding(.horizontal,10).padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading).frame(height:secondary==nil ? 64:72,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
+            if let secondary{Text(secondary).font(.system(size:secondaryLines>1 ? 10:11,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(secondaryLines).minimumScaleFactor(0.7)}
+        }.padding(.horizontal,10).padding(.vertical,secondaryLines>1 ? 5:8).frame(maxWidth:.infinity,alignment:.leading).frame(height:secondary==nil ? 64:72,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
     }
 }
 struct SkyTileGrid:View {
@@ -200,7 +201,7 @@ struct SkyAircraftPanel:View {
                 HStack(spacing:8){
                     SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground),secondary:SkyFormat.rate(SkyFormat.vertical(displayed)) ?? "– ft/min").frame(width:unit*1.2)
                     SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed)).frame(width:unit*0.95).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
-                    Button{showRegistration=true}label:{SkyTile(label:"Reg",value:registration,secondary: [SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id)).frame(width:unit*1.05).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
+                    Button{showRegistration=true}label:{SkyTile(label:"Reg",value:registration,secondary: [SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id),secondaryLines:2).frame(width:unit*1.05).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
                 }
             }.frame(height:72).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
     }

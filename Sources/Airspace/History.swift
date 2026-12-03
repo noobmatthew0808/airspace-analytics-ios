@@ -171,6 +171,9 @@ struct HistoryTrackView:View {
                     recorded=TracePoint.parse(j)
                 }
                 if interval.live{
+                    if !analytics.isEmpty,let j=try? await LocalAPI.shared.json(analytics,"/api/live/tracks",["items":id]),let rows=j["aircraft"] as? [String:[String:Any]] {
+                        recorded=SkyChunkHistory.merge(recorded,TracePoint.parse(rows[id.uppercased()] ?? [:]),cutoff:interval.start.timeIntervalSince1970)
+                    }
                     let prefix="/data/traces/"+String(id.suffix(2))+"/trace_"
                     async let full=try? LocalAPI.shared.json(receiver,prefix+"full_"+id+".json")
                     async let recent=try? LocalAPI.shared.json(receiver,prefix+"recent_"+id+".json")

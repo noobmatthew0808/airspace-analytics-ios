@@ -178,6 +178,17 @@ final class CoreTests:XCTestCase {
         XCTAssertGreaterThan(SkyPanelSizing.scrolledPhotoWidth(screen:393,step:0),SkyPanelSizing.scrolledPhotoWidth(screen:393,step:6))
         XCTAssertGreaterThan(SkyPanelSizing.scrolledPhotoWidth(screen:393,step:6),SkyPanelSizing.scrolledPhotoWidth(screen:393,step:12))
     }
+    func testUncappedContactTrailAndTarYear(){
+        let points=(0..<900).map{i in TracePoint(time:Double(i)*5,lat:50+Double(i)/10000,lon:0,altitude:10000,ground:false,newLeg:false)}
+        XCTAssertEqual(SkyChunkHistory.merge([],points,cutoff:0).count,900)
+        XCTAssertEqual(SkyChunkHistory.merge([],points,cutoff:points.last!.time-60).count,13)
+        let now=ISO8601DateFormatter().date(from:"2026-12-03T00:00:00Z")!
+        XCTAssertEqual(SkyAirframeAge.display(["year":"2024"],now:now),"~2 years")
+    }
+    func testGalleryKeepsAllValidPhotos(){
+        let items=(1...3).map{i -> [String:Any] in ["thumbnail":["src":"https://example.com/\(i).jpg"],"link":"https://example.com/photo/\(i)","photographer":"Test"]}
+        XCTAssertEqual(SkyPhotoInfo.parseGallery(["photos":items]).count,3)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

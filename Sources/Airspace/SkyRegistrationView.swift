@@ -45,7 +45,7 @@ struct SkyRegistrationView:View {
                         ("Type code",a.type ?? field(["aircraft_type"])),
                         ("Serial number",field(["serial_number","serial","msn","serialnumber"]) ?? "—"),
                         ("Age",age ?? "—"),("Mode S",a.id.uppercased()),
-                        ("Airline",field(["airline","operator"]) ?? "—"),("Operator / owner",field(["ownOp","registered_owner","operator"]) ?? "—"),
+                        ("Airline",field(["airline","operator"]) ?? "—"),("Operator",field(["operator","airline","operator_icao"]) ?? "—"),("Registered owner",field(["registered_owner","ownOp"])),
                         ("Country of registration",country.map{(SkyCountry.flag(a.id).map{$0+" "} ?? "")+$0})
                     ])
                     Text("CURRENT FLIGHT").font(.caption.weight(.medium)).foregroundStyle(SkyColors.dim)

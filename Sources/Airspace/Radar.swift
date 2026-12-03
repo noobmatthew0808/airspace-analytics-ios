@@ -369,6 +369,7 @@ struct RadarView: View {
         detailPresentations
             .task(id:pollID){await runPoll()}
             .task(id:routeID){await runRoutes()}
+            .task(id:routeID+"|"+String(trailFullContact)+"|"+String(trailSeconds)){await hydrateContactTrails()}
             .task{await warningClock()}
             .task(id:pollID+"|"+String(prefetchPhotos)+"|"+String(allowExternalPhotos)){await warmVisiblePhotos()}
     }
@@ -383,6 +384,37 @@ struct RadarView: View {
         var result=raw
         for (k,m) in [("r","registration"),("t","aircraft_type"),("desc","aircraft_type_desc")] where string(result[k])==nil {if let v=string(meta[m]){result[k]=v}}
         return result
+    }
+    private func hydrateContactTrails() async {
+        guard isActive,phase == .active,!fixture,trailsEnabled,!analytics.isEmpty else{return}
+        var hydrated=Set<String>()
+        var lastTry:[String:Date]=[:]
+        while !Task.isCancelled {
+            let activeIDs=Set(planes.filter{isPositioned($0) && $0.validHex}.map(\.id))
+            hydrated.formIntersection(activeIDs)
+            lastTry=lastTry.filter{activeIDs.contains($0.key)}
+            let now=Date()
+            let candidates=activeIDs.subtracting(hydrated).filter{now.timeIntervalSince(lastTry[$0] ?? .distantPast)>=30}.sorted()
+            let batch=Array(candidates.prefix(20))
+            if !batch.isEmpty {
+                for id in batch{lastTry[id]=now}
+                if let data=try? await LocalAPI.shared.json(analytics,"/api/live/tracks",["items":batch.joined(separator:",")]),!Task.isCancelled,let rows=data["aircraft"] as? [String:[String:Any]] {
+                    let current=Set(planes.map(\.id))
+                    var updated=liveTrails
+                    for id in batch where current.contains(id) {
+                        let points=TracePoint.parse(rows[id.uppercased()] ?? [:])
+                        guard !points.isEmpty else{continue}
+                        let cutoff=trailCutoff(lastSnapshot ?? now.timeIntervalSince1970)
+                        let merged=TracePoint.currentLeg(SkyChunkHistory.merge(updated[id] ?? [],points,cutoff:cutoff))
+                        updated[id]=merged
+                        hydrated.insert(id)
+                        if selected==id{trace=TracePoint.currentLeg(SkyChunkHistory.merge(trace,points,cutoff:cutoff))}
+                    }
+                    liveTrails=updated
+                }
+            }
+            do{try await Task.sleep(for:.seconds(2))}catch{return}
+        }
     }
     private func backfill(from:Double,to:Double) async {
         guard let index=try? await LocalAPI.shared.json(base,"/chunks/chunks.json"),!Task.isCancelled else{return}
@@ -663,7 +695,7 @@ struct RadarView: View {
             async let r=try? LocalAPI.shared.json(base,prefix+"recent_"+id+".json")
             let (full,recent)=await(f,r)
             if Task.isCancelled || selected != id{return}
-            if full != nil || recent != nil {let server=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]));trace=SkyChunkHistory.merge(trace,server,cutoff:0)}
+            if full != nil || recent != nil {let server=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]));trace=TracePoint.currentLeg(SkyChunkHistory.merge(trace,server,cutoff:0))}
             do {try await Task.sleep(for:.seconds(10))} catch {return}
         }
     }
