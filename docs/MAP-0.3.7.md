@@ -1,0 +1,3 @@
+# 0.3.7
+
+Keep v0.3.6 selection, map hit testing and native pull-down gesture unchanged. Add optional fast local persisted route endpoint with existing resolver fallback; server must be updated separately. Move metric tiles into expanded scroll body, keep identity header fixed, shrink photograph after scrolling on iOS 18+, remove arrow and requested buttons, add flag and registration identity sheet. Registration history uses only existing Aerodrome recorded days, not global flight data. Photo attribution link retained in registration view. Follow remains via long press on aircraft or callsign. Existing tests retained; registration navigation and flag tests added. Simulator and physical device verification still required.

@@ -162,6 +162,11 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(feed.snapshot?.aircraft.speed,200)
         XCTAssertEqual(feed.snapshot?.metadata["route"] as? String,"LHR – BOM")
     }
+    func testRegistrationFlags(){
+        XCTAssertEqual(SkyCountry.flag("896622"),"🇦🇪")
+        XCTAssertEqual(SkyCountry.flag("400001"),"🇬🇧")
+        XCTAssertNil(SkyCountry.flag("nothex"))
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

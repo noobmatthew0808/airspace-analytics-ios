@@ -199,5 +199,21 @@ enum SkyCountry {
         (0xE90000,0xE90FFF,"Uruguay"),
         (0xE94000,0xE94FFF,"Bolivia")
     ]
+    private static let codes:[String:String] = {
+        var result:[String:String]=[:]
+        let locale=Locale(identifier:"en_US")
+        for region in Locale.Region.isoRegions {
+            let code=region.identifier
+            if code.count==2,let name=locale.localizedString(forRegionCode:code){result[name]=code}
+        }
+        for (name,code) in ["United Kingdom":"GB","United Arab Emirates":"AE","United States":"US","Czechia":"CZ","Turkey":"TR","South Korea":"KR","North Korea":"KP","Russia":"RU","DR Congo":"CD","Congo":"CG","Ivory Coast":"CI","Côte d'Ivoire":"CI","Cape Verde":"CV","St Vincent and the Grenadines":"VC","Vietnam":"VN","Taiwan":"TW","Hong Kong":"HK"] {result[name]=code}
+        return result
+    }()
+    static func flag(_ hex:String)->String? {
+        guard let country=of(hex),let code=codes[country],code.utf8.count==2 else{return nil}
+        let letters=code.uppercased().unicodeScalars
+        guard letters.allSatisfy({(65...90).contains($0.value)}) else{return nil}
+        return String(String.UnicodeScalarView(letters.compactMap{UnicodeScalar($0.value+127397)}))
+    }
     static func of(_ hex:String)->String? {guard let n=Int(hex,radix:16),hex.count==6 else{return nil};return blocks.first{$0.0<=n && n<=$0.1}?.2}
 }

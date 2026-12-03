@@ -196,7 +196,7 @@ struct RadarView: View {
     @ViewBuilder private var aircraftOverlay:some View {
             if let a=active {
                 VStack(spacing:0){
-                    SkyAircraftPanel(a:a,metadata:metadata,photo:photoHex==a.id ? photo:nil,route:routeFor(a),receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
+                    SkyAircraftPanel(a:a,analytics:analytics,metadata:metadata,photo:photoHex==a.id ? photo:nil,route:routeFor(a),receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
                 }.transition(.identity).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
             }
     }
@@ -461,11 +461,28 @@ struct RadarView: View {
             if !NSDictionary(dictionary:next).isEqual(NSDictionary(dictionary:metadata)){metadata=next}
         }
     }
+    private func hydrateServerRoutes(_ aircraft:[Aircraft]) async {
+        guard !analytics.isEmpty,!Task.isCancelled else{return}
+        let missing=aircraft.filter{$0.validHex && $0.callsign != nil && routeFor($0)==nil}
+        for start in stride(from:0,to:missing.count,by:80){
+            let batch=Array(missing[start..<min(start+80,missing.count)])
+            let items=batch.map{$0.id.uppercased()+":"+($0.callsign ?? "")}.joined(separator:",")
+            guard let json=try? await LocalAPI.shared.json(analytics,"/api/live/routes/cached",["items":items]),!Task.isCancelled,
+                  let rows=json["aircraft"] as? [String:[String:Any]] else{return}
+            for a in batch {
+                if let row=rows[a.id.uppercased()],string(row["callsign"])==a.callsign?.uppercased(),let route=string(row["route"]),routeFor(a)==nil{
+                    routeCache[routeKey(a)]=LocalRouteEntry(display:route,updated:Date())
+                }
+            }
+        }
+    }
     private func pollRoutes() async {
         var attempted:[String:Date]=[:]
+        var lastHydration=Date.distantPast
         while !Task.isCancelled {
             if !analytics.isEmpty {
                 let now=Date()
+                if now.timeIntervalSince(lastHydration)>=5 && !planes.isEmpty{lastHydration=now;await hydrateServerRoutes(planes)}
                 let candidates=planes.filter{a in
                     guard a.validHex,a.callsign != nil else{return false}
                     let k=routeKey(a),cached=routeCache[k]

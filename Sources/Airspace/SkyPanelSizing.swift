@@ -1,7 +1,7 @@
 import Foundation
 
 enum SkyPanelSizing {
-    static func compactWidth(screen:CGFloat)->CGFloat{min(152,max(80,(screen-32)*0.43))}
+    static func compactWidth(screen:CGFloat)->CGFloat{min(142,max(80,(screen-32)*0.40))}
     static func expandedWidth(screen:CGFloat)->CGFloat{max(compactWidth(screen:screen),min(230,(screen-32)*0.56))}
     static func photoWidth(screen:CGFloat,progress:CGFloat)->CGFloat{
         let small=compactWidth(screen:screen)

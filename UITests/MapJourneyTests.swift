@@ -20,6 +20,12 @@ final class MapJourneyTests:XCTestCase{
         XCTAssertTrue(app.staticTexts["SPEED"].exists)
         XCTAssertEqual(app.staticTexts["compact-aircraft-route"].label,"ARN – LGW")
         capture("02-aircraft-collapsed",app)
+        let registration=app.buttons["aircraft-registration-tile"]
+        XCTAssertTrue(registration.exists)
+        registration.tap()
+        XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout:5))
+        capture("02b-registration",app)
+        app.buttons["Done"].tap()
         header.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.06)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.22)))
         let body=app.scrollViews["aircraft-expanded-body"].firstMatch
         XCTAssertTrue(body.waitForExistence(timeout:10),"Header tap must expand the same panel")
