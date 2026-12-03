@@ -13,7 +13,7 @@ extension View {
 }
 enum Tab: String, CaseIterable {
     case map="Map", filters="Filters", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="Settings"
-    var icon:String {switch self {case .map:return "antenna.radiowaves.left.and.right";case .filters:return "line.3.horizontal.decrease";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "gearshape"}}
+    var icon:String {switch self {case .map:return "tower-control";case .filters:return "funnel";case .traffic:return "chart-no-axes-combined";case .live:return "tower-control";case .history:return "history";case .alerts:return "bell";case .more:return "settings"}}
 }
 @main struct AirspaceApp: App {
     var body:some Scene {WindowGroup {RootView().preferredColorScheme(.dark).tint(SkyColors.accent)}}
@@ -26,6 +26,7 @@ struct RootView: View {
     @State private var filterRequest=0
     @State private var filterIndicator=false
     @State private var filterOpen=false
+    @State private var historyQuery=""
     @AppStorage("keepScreenOn") private var keepScreenOn=false
     private var navBar:some View {
         HStack(spacing:4) {
@@ -37,36 +38,38 @@ struct RootView: View {
                 } label:{
                     VStack(spacing:2) {
                         ZStack(alignment:.topTrailing) {
-                            Image(systemName:t.icon).font(.system(size:22))
+                            SkyUIIcon(name:t.icon,size:22)
                             if t == .filters && filterIndicator{Circle().fill(SkyColors.accent).frame(width:8,height:8).offset(x:3,y:-1)}
                         }
-                        Text(t.rawValue).font(.system(size:11,weight:.medium)).lineLimit(1)
+                        Text(t.rawValue).font(.system(size:11,weight:.medium)).tracking(0.35).lineLimit(1).minimumScaleFactor(0.85)
                     }.frame(maxWidth:.infinity).frame(height:52)
                      .foregroundStyle((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.text : SkyColors.dim)
                      .background((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.selected : .clear,in:Capsule())
                 }.buttonStyle(.plain).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
             }
-        }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
+        }.padding(6).frame(maxWidth:528).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
          .padding(.horizontal,12).padding(.bottom,12)
     }
     var body:some View {
-        Group {
-            if tab == .map {
-                RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,showFilters:$filterOpen)
-            } else {
-                VStack(spacing:0){
+        ZStack(alignment:.bottom){
+            RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,showFilters:$filterOpen,isActive:tab == .map,onHistory:{hex in historyQuery=hex;tab = .history})
+                .opacity(tab == .map ? 1:0).allowsHitTesting(tab == .map).accessibilityHidden(tab != .map)
+            if tab != .map {
+                ZStack(alignment:.bottom){
+                    SkyColors.bg.ignoresSafeArea()
                     Group{
                         switch tab {
                         case .map,.filters:EmptyView()
                         case .traffic:DashboardScreen(base:analytics,page:.traffic)
                         case .live:DashboardScreen(base:analytics,page:.live)
-                        case .history:HistoryView(base:analytics,receiver:receiver)
+                        case .history:HistoryView(base:analytics,receiver:receiver,initialQuery:historyQuery).id(historyQuery)
                         case .alerts:DashboardScreen(base:analytics,page:.alerts)
                         case .more:
                             if let page=morePage{DashboardScreen(base:analytics,page:page,onBack:{morePage=nil})}
                             else{SettingsView(analytics:$analytics,receiver:$receiver,openPage:{morePage=$0})}
                         }
                     }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                     .environment(\.skyFloatingBottomPadding,84)
                     navBar
                 }
             }
@@ -74,6 +77,13 @@ struct RootView: View {
          .onAppear {UIApplication.shared.isIdleTimerDisabled=keepScreenOn}
          .onChange(of:keepScreenOn){_,value in UIApplication.shared.isIdleTimerDisabled=value}
     }
+}
+private struct SkyFloatingBottomKey:EnvironmentKey {static let defaultValue:CGFloat=0}
+extension EnvironmentValues {var skyFloatingBottomPadding:CGFloat{get{self[SkyFloatingBottomKey.self]}set{self[SkyFloatingBottomKey.self]=newValue}}}
+struct SkyUIIcon:View {
+    let name:String
+    let size:CGFloat
+    var body:some View{Image("ui_"+name).renderingMode(.template).resizable().scaledToFit().frame(width:size,height:size)}
 }
 
 struct ScreenHeader: View {

@@ -29,7 +29,7 @@ struct SkyTile:View {
             Text(label.uppercased()).font(.system(size:11,weight:.medium)).tracking(0.4).foregroundStyle(SkyColors.dim).lineLimit(1)
             HStack(spacing:4){
                 if let marker{Text(marker).foregroundStyle(markerColor).font(.system(size:16))}
-                Text(value ?? "–").font(.system(size:16,weight:.medium)).lineLimit(2)
+                Text(value ?? "–").font(.system(size:16,weight:.medium)).lineLimit(2).minimumScaleFactor(0.75)
             }
         }.padding(.horizontal,12).padding(.vertical,10).frame(maxWidth:.infinity,minHeight:60,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
     }
@@ -69,6 +69,8 @@ struct SkyAircraftPanel:View {
     let onDismiss:()->Void
     let onHistory:()->Void
     let onAlert:()->Void
+    @State private var peekHeight:CGFloat=178
+    @GestureState private var dragY:CGFloat=0
     private func n(_ key:String)->Double?{number(a.raw[key])}
     private func s(_ key:String)->String?{string(a.raw[key])}
     private var route:String?{string(metadata["route"])}
@@ -83,6 +85,9 @@ struct SkyAircraftPanel:View {
         return nil
     }
     var body:some View {
+        GeometryReader{g in
+        let collapsed=max(0,g.size.height-peekHeight)
+        let y=SkyPanelMotion.offset(full:g.size.height,peek:peekHeight,expanded:expanded,drag:dragY)
         VStack(spacing:0){
             VStack(spacing:0){
                 Capsule().fill(SkyColors.dim.opacity(0.4)).frame(width:36,height:4).padding(.top,8).padding(.bottom,6)
@@ -109,14 +114,20 @@ struct SkyAircraftPanel:View {
                     SkyTile(label:"Speed",value:SkyFormat.knots(a.speed)).frame(width:unit*0.9)
                     }
                 }.frame(height:60).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
-            }.contentShape(Rectangle())
+            }.background(GeometryReader{proxy in Color.clear.preference(key:SkyPeekHeight.self,value:proxy.size.height)})
+                .onPreferenceChange(SkyPeekHeight.self){height in if !expanded && dragY==0 && height>0{peekHeight=height}}
+                .contentShape(Rectangle())
+                .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header")
                 .onTapGesture{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded.toggle()}}
                 .onLongPressGesture(perform:onFollow)
-                .gesture(DragGesture(minimumDistance:18).onEnded{v in
-                    if v.translation.height < -45{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=true}}
-                    else if v.translation.height > 45{if expanded{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=false}}else{onDismiss()}}
+                .gesture(DragGesture(minimumDistance:10).updating($dragY){v,state,_ in state=v.translation.height}.onEnded{v in
+                    switch SkyPanelMotion.destination(expanded:expanded,translation:v.translation.height,predicted:v.predictedEndTranslation.height){
+                    case .expanded:withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=true}
+                    case .collapsed:withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=false}
+                    case .dismissed:onDismiss()
+                    }
                 })
-            if expanded{
+            if expanded || dragY < 0 {
                 ScrollView {
                     VStack(alignment:.leading,spacing:8){
                         if photo != nil,let url=photoURL(["large_url","thumbnail_url"]){
@@ -129,7 +140,7 @@ struct SkyAircraftPanel:View {
                             }else{Button("Load aircraft photograph"){requested=true}.font(.subheadline).foregroundStyle(SkyColors.accent)}
                         }
                         SkyTileGrid(values:[
-                            ("Model",model),("Country",SkyCountry.of(a.id)),("Registration",a.registration ?? string(metadata["registration"])),("Type",a.type),("Squawk",s("squawk")),("ICAO hex",a.id.uppercased()),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(a.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
+                            ("Model",model),("Country",SkyCountry.of(a.id)),("Registration",a.registration ?? string(metadata["registration"])),("Type",a.type),("Squawk",s("squawk")),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(a.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
                         ])
                         if let route{
                             VStack(alignment:.leading,spacing:4){
@@ -164,16 +175,19 @@ struct SkyAircraftPanel:View {
                             SkyTileGrid(values:a.raw.keys.sorted().map{($0,String(describing:a.raw[$0] ?? "–"))})
                         }
                     }.padding(.horizontal,12).padding(.bottom,16)
-                }
+                }.scrollDisabled(!expanded || dragY != 0).accessibilityIdentifier("aircraft-expanded-body")
             }
-        }.frame(maxWidth:.infinity).frame(maxHeight:expanded ? .infinity:nil,alignment:.top)
+            Spacer(minLength:0)
+        }.frame(width:g.size.width,height:g.size.height+g.safeAreaInsets.bottom,alignment:.top)
             .foregroundStyle(SkyColors.text)
-            .background(SkyColors.bg,in:UnevenRoundedRectangle(topLeadingRadius:expanded ? 0:24,topTrailingRadius:expanded ? 0:24))
-            .background(alignment:.bottom){SkyColors.bg.frame(height:1).ignoresSafeArea(edges:.bottom)}
+            .background(SkyColors.bg,in:UnevenRoundedRectangle(topLeadingRadius:24*min(1,y/max(1,collapsed)),topTrailingRadius:24*min(1,y/max(1,collapsed))))
             .shadow(color:.black.opacity(0.28),radius:10,y:-3)
+            .offset(y:y)
+            .animation(.spring(response:0.32,dampingFraction:0.9),value:expanded)
+        }.clipped().background(alignment:.bottom){SkyColors.bg.frame(height:1).ignoresSafeArea(edges:.bottom)}
     }
     private func action(_ title:String,_ icon:String,_ fn:@escaping()->Void)->some View {
-        Button(action:fn){Label(title,systemImage:icon).font(.system(size:14,weight:.medium)).frame(maxWidth:.infinity).padding(.vertical,12).background(SkyColors.selected,in:Capsule()).foregroundStyle(SkyColors.text)}.buttonStyle(.plain)
+        Button(action:fn){HStack(spacing:8){SkyUIIcon(name:icon=="bell" ? "bell":"history",size:18);Text(title)}.font(.system(size:14,weight:.medium)).frame(maxWidth:.infinity).padding(.vertical,12).background(SkyColors.selected,in:Capsule()).foregroundStyle(SkyColors.text)}.buttonStyle(.plain)
     }
 }
 struct SkyMapButton:View {
@@ -242,5 +256,21 @@ struct SkyAltitudeBand:View{
             Button("Lower −"){low=max(0,low-1000)};Button("Lower +"){low=min(high,low+1000)};Spacer()
             Button("Upper −"){high=max(low,high-1000)};Button("Upper +"){high=min(45000,high+1000)}
         }.font(.caption2)
+    }
+}
+
+private struct SkyPeekHeight:PreferenceKey {
+    static var defaultValue:CGFloat=178
+    static func reduce(value:inout CGFloat,nextValue:()->CGFloat){value=nextValue()}
+}
+enum SkyPanelMotion {
+    enum Destination:Equatable{case expanded,collapsed,dismissed}
+    static func offset(full:CGFloat,peek:CGFloat,expanded:Bool,drag:CGFloat)->CGFloat{
+        max(0,min(full,(expanded ? 0:max(0,full-peek))+drag))
+    }
+    static func destination(expanded:Bool,translation:CGFloat,predicted:CGFloat)->Destination {
+        if translation < -60 || predicted < -100{return .expanded}
+        if translation > 60 || predicted > 100{return expanded ? .collapsed:.dismissed}
+        return expanded ? .expanded:.collapsed
     }
 }
