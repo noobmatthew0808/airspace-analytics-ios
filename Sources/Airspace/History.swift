@@ -127,11 +127,19 @@ struct HistoryView: View {
         }catch{if !Task.isCancelled{self.error=error.localizedDescription}}
     }
 }
+struct SkyReplayInterval:Identifiable {
+    let start:Date
+    let end:Date
+    let live:Bool
+    var id:Date{start}
+}
 struct HistoryTrackView:View {
     @Environment(\.dismiss) private var dismiss
     let receiver:String
     let hex:String
     let day:Date
+    var analytics:String=""
+    var interval:SkyReplayInterval?=nil
     @State private var points:[TracePoint]=[]
     @State private var error:String?
     @State private var camera:MapCameraPosition = .automatic
@@ -157,12 +165,27 @@ struct HistoryTrackView:View {
             let f=DateFormatter();f.dateFormat="yyyy/MM/dd";f.timeZone=TimeZone(secondsFromGMT:0)
             let id=hex.lowercased()
             guard id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil else{return}
-            do {
-                let j=try await LocalAPI.shared.json(receiver,"/globe_history/"+f.string(from:day)+"/traces/"+String(id.suffix(2))+"/trace_full_"+id+".json")
+            if let interval {
+                var recorded:[TracePoint]=[]
+                if !analytics.isEmpty,let j=try? await LocalAPI.shared.json(analytics,"/api/aircraft/track",["hex":id,"start":String(interval.start.timeIntervalSince1970),"end":String(interval.end.timeIntervalSince1970)]){
+                    recorded=TracePoint.parse(j)
+                }
+                if interval.live{
+                    let prefix="/data/traces/"+String(id.suffix(2))+"/trace_"
+                    async let full=try? LocalAPI.shared.json(receiver,prefix+"full_"+id+".json")
+                    async let recent=try? LocalAPI.shared.json(receiver,prefix+"recent_"+id+".json")
+                    let (f,r)=await(full,recent)
+                    recorded=SkyChunkHistory.merge(recorded,TracePoint.merge(TracePoint.parse(f ?? [:]),TracePoint.parse(r ?? [:])),cutoff:interval.start.timeIntervalSince1970)
+                    recorded=TracePoint.currentLeg(recorded)
+                }else if recorded.isEmpty,let j=try? await LocalAPI.shared.json(receiver,"/globe_history/"+f.string(from:day)+"/traces/"+String(id.suffix(2))+"/trace_full_"+id+".json"){
+                    recorded=TracePoint.parse(j).filter{$0.time>=interval.start.timeIntervalSince1970 && $0.time<=interval.end.timeIntervalSince1970}
+                }
+                points=recorded
+            }else if let j=try? await LocalAPI.shared.json(receiver,"/globe_history/"+f.string(from:day)+"/traces/"+String(id.suffix(2))+"/trace_full_"+id+".json"){
                 points=TracePoint.parse(j)
-                if let p=points.first{camera = .region(MKCoordinateRegion(center:coord(p),latitudinalMeters:150000,longitudinalMeters:150000))}
-                if points.isEmpty{error="No archived position data on this receiver."}
-            }catch{self.error="Local archived trace unavailable. Receiver retention may not cover this date."}
+            }
+            if let p=points.first{camera = .region(MKCoordinateRegion(center:coord(p),latitudinalMeters:150000,longitudinalMeters:150000))}
+            if points.isEmpty{error="No recorded positions available for this session."}
         }.task(id:playing){
             while playing && !Task.isCancelled && !points.isEmpty {
                 if progress>=Double(points.count-1){playing=false;return}

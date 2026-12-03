@@ -17,22 +17,31 @@ struct SkyPhotoInfo:Sendable {
         guard let thumb=https(row["thumbnail_url"]),let link=https(row["photo_link"]),let credit=string(row["photographer"]) else{return nil}
         return .init(thumbnail:thumb,large:https(row["large_url"]) ?? https(row["thumbnail_large_url"]) ?? thumb,link:link,photographer:credit)
     }
-    static func parse(_ json:[String:Any])->SkyPhotoInfo? {
-        guard let p=(json["photos"] as? [[String:Any]])?.first,
+    static func parse(_ json:[String:Any])->SkyPhotoInfo? {parseGallery(json).first}
+    static func parseGallery(_ json:[String:Any])->[SkyPhotoInfo] {
+        (json["photos"] as? [[String:Any]] ?? []).compactMap{p in
+        guard
               let thumb=https((p["thumbnail"] as? [String:Any])?["src"]),
               let link=https(p["link"]),let credit=string(p["photographer"]) else{return nil}
         return .init(thumbnail:thumb,large:https((p["thumbnail_large"] as? [String:Any])?["src"]) ?? thumb,link:link,photographer:credit)
+        }
     }
 }
 actor SkyPhotoLookup {
     static let shared=SkyPhotoLookup()
     private var cached:[String:SkyPhotoInfo]=[:]
+    private var galleries:[String:[SkyPhotoInfo]]=[:]
     private var unavailable:[String:Date]=[:]
     private let session:URLSession={
         let c=URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest=7;c.timeoutIntervalForResource=12;c.httpCookieStorage=nil;c.httpMaximumConnectionsPerHost=2
         return URLSession(configuration:c)
     }()
+    func gallery(_ hex:String,registration:String?=nil) async ->[SkyPhotoInfo] {
+        if let items=galleries[hex]{return items}
+        _=await lookup(hex,registration:registration)
+        return galleries[hex] ?? []
+    }
     func lookup(_ hex:String,registration:String?=nil) async ->SkyPhotoInfo? {
         guard hex.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil else{return nil}
         if let info=cached[hex]{return info}
@@ -48,7 +57,8 @@ actor SkyPhotoLookup {
             let (bytes,response)=try await session.data(for:request)
             guard !Task.isCancelled,(response as? HTTPURLResponse)?.statusCode==200,
                   let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{continue}
-            if let info=SkyPhotoInfo.parse(json){if cached.count>=256{cached.removeAll()};cached[hex]=info;return info}
+            let items=SkyPhotoInfo.parseGallery(json)
+            if let info=items.first{if cached.count>=256{cached.removeAll();galleries.removeAll()};cached[hex]=info;galleries[hex]=Array(items.prefix(3));return info}
         }catch{if Task.isCancelled{return nil}}
         }
         if unavailable.count>=256{unavailable.removeAll()};unavailable[missKey]=Date()

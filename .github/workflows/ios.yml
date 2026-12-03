@@ -43,16 +43,16 @@ jobs:
           mkdir -p build/ipa/Payload
           ditto build/device/Build/Products/Release-iphoneos/AirspaceAnalytics.app build/ipa/Payload/AirspaceAnalytics.app
           cd build/ipa
-          /usr/bin/zip -qry AirspaceAnalytics-0.3.9-map.ipa Payload
-          unzip -tq AirspaceAnalytics-0.3.9-map.ipa
+          /usr/bin/zip -qry AirspaceAnalytics-0.3.10-map.ipa Payload
+          unzip -tq AirspaceAnalytics-0.3.10-map.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: AirspaceAnalytics-map-ipa
-          path: build/ipa/AirspaceAnalytics-0.3.9-map.ipa
+          path: build/ipa/AirspaceAnalytics-0.3.10-map.ipa
           if-no-files-found: error
       - name: Publish tested map milestone
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="ios-map-0.3.9-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.9-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.9 Scroll spacing hotfix (build ${GITHUB_RUN_NUMBER})" --notes "Remove excessive trailing scroll space; restore normal safe-area padding. Existing map and panel gestures unchanged. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."
+          tag="ios-map-0.3.10-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.10-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.10 Aircraft metadata, photos and replay (build ${GITHUB_RUN_NUMBER})" --notes "Local tar1090 metadata and route support, photo gallery, receiver replay and configurable uncapped trails. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."

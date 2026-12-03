@@ -100,6 +100,8 @@ struct SettingsView: View {
     @Binding var receiver:String
     var openPage:(DashboardPage)->Void
     @AppStorage("keepScreenOn") private var keepScreenOn=false
+    @AppStorage("trailFullContact") private var trailFullContact=true
+    @AppStorage("trailSeconds") private var trailSeconds=90.0
     @State private var a=""
     @State private var r=""
     @State private var status=""
@@ -139,6 +141,7 @@ struct SettingsView: View {
                     ForEach([DashboardPage.home,.live,.flights,.settings,.database],id:\.self){page in
                         Button {openPage(page)} label:{HStack{Label(page.title,systemImage:page.icon);Spacer();Image(systemName:"chevron.right").foregroundStyle(SkyColors.dim)}.skyCard()}.buttonStyle(.plain)
                     }
+                    VStack(alignment:.leading,spacing:10){Text("Aircraft trails").font(.headline);Toggle("Full radar contact",isOn:$trailFullContact);if !trailFullContact{Text(trailSeconds==0 ? "Off":"\(Int(trailSeconds)) seconds");Slider(value:$trailSeconds,in:0...3600,step:30)}}.skyCard()
                     Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()
                     Text("Local connection · v0.2 integration preview").font(.caption).foregroundStyle(SkyColors.dim)
                 }.padding(16).padding(.bottom,floatingBottom)

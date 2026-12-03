@@ -222,6 +222,6 @@ enum SkyChunkHistory{
             if let last=out.last,p.time-last.time<0.5 || (last.lat==p.lat && last.lon==p.lon){continue}
             out.append(p)
         }
-        return Array(out.suffix(300))
+        return out
     }
 }

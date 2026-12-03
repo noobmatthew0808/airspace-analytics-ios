@@ -109,6 +109,7 @@ struct SkyDetailSection<Content:View>:View {
 struct SkyAircraftPanel:View {
     let a:Aircraft
     let analytics:String
+    let receiverURL:String
     let metadata:[String:Any]
     let photo:[String:Any]?
     let route:String?
@@ -199,7 +200,7 @@ struct SkyAircraftPanel:View {
                 HStack(spacing:8){
                     SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground),secondary:SkyFormat.rate(SkyFormat.vertical(displayed)) ?? "– ft/min").frame(width:unit*1.2)
                     SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed)).frame(width:unit*0.95).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
-                    Button{showRegistration=true}label:{SkyTile(label:"Reg",value:registration,secondary:age.map{"("+$0+")"},flag:SkyCountry.flag(displayed.id)).frame(width:unit*1.05).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
+                    Button{showRegistration=true}label:{SkyTile(label:"Reg",value:registration,secondary: [SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id)).frame(width:unit*1.05).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
                 }
             }.frame(height:72).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
     }
@@ -232,7 +233,7 @@ struct SkyAircraftPanel:View {
          .onChange(of:expanded){_,value in
              if value{detailsMounted=true}else{headerScrollStep=0;if dragY==0{setScrolling(false)}}
          }
-         .sheet(isPresented:$showRegistration){SkyRegistrationView(a:a,analytics:analytics,metadata:metadata,photo:photo,route:route)}
+         .sheet(isPresented:$showRegistration){SkyRegistrationView(a:a,analytics:analytics,receiver:receiverURL,metadata:metadata,photo:photo,route:route)}
     }
     private var detailScroll:some View {
         anchoredScroll

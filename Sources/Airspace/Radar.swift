@@ -48,6 +48,9 @@ struct RadarView: View {
     @Binding var showFilters:Bool
     @AppStorage("mapStyle") private var mapStyle="Standard"
     @AppStorage("trailSeconds") private var trailSeconds=90.0
+    @AppStorage("trailFullContact") private var trailFullContact=true
+    private var trailsEnabled:Bool{trailFullContact || trailSeconds>0}
+    private func trailCutoff(_ now:Double)->Double{trailFullContact ? 0:now-trailSeconds}
     @AppStorage("headingMinutes") private var headingMinutes=0
     @AppStorage("skyMapLabelFields") private var labelFields="callsign,type,route,altitude,speed"
     @State private var liveTrails:[String:[TracePoint]]=[:]
@@ -75,7 +78,7 @@ struct RadarView: View {
         return dim+normal
     }
     private var matchCount:Int {positioned.filter{matches($0)}.count}
-    private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
+    private var leg:[TracePoint] {trailsEnabled ? TracePoint.currentLeg(trace).filter{$0.time>=trailCutoff(lastSnapshot ?? Date().timeIntervalSince1970)}:[]}
     private func matches(_ a:Aircraft)->Bool {
         filter.matches(a) && (advancedMatchers.isEmpty || advancedMatchers.contains{$0(RuleContext(aircraft:a,route:routeCache[routeKey(a)]?.route))})
     }
@@ -111,8 +114,8 @@ struct RadarView: View {
     }
     @MapContentBuilder private func trailContent(_ drawn:[Aircraft],matched:Set<String>)->some MapContent {
                 ForEach(drawn.filter{$0.id != selected && matched.contains($0.id)}) {a in
-                    if trailSeconds>0,let points=liveTrails[a.id]{
-                        ForEach(SkyTrailRun.runs(points)){run in
+                    if trailsEnabled,let points=liveTrails[a.id]{
+                        ForEach(SkyTrailRun.runs(points.filter{$0.time>=trailCutoff(lastSnapshot ?? Date().timeIntervalSince1970)})){run in
                             MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground).opacity(0.8),style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
                         }
                     }
@@ -196,7 +199,7 @@ struct RadarView: View {
     @ViewBuilder private var aircraftOverlay:some View {
             if let a=active {
                 VStack(spacing:0){
-                    SkyAircraftPanel(a:a,analytics:analytics,metadata:metadata,photo:photoHex==a.id ? photo:nil,route:routeFor(a),receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
+                    SkyAircraftPanel(a:a,analytics:analytics,receiverURL:base,metadata:metadata,photo:photoHex==a.id ? photo:nil,route:routeFor(a),receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
                 }.transition(.identity).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
             }
     }
@@ -284,8 +287,8 @@ struct RadarView: View {
                     DisclosureGroup("Map appearance"){
                         Toggle("Receiver range rings",isOn:$showReceiverRings)
                         Button("Centre on receiver"){if let receiver{recenter(receiver)};showLayers=false}.disabled(receiver==nil)
-                        Text("Recent trails: \(Int(trailSeconds)) seconds")
-                        Slider(value:$trailSeconds,in:0...300,step:30)
+                        Toggle("Full radar contact trail",isOn:$trailFullContact)
+                        if !trailFullContact{Text("Recent trails: \(Int(trailSeconds)) seconds");Slider(value:$trailSeconds,in:0...3600,step:30)}
                         Picker("Heading projection",selection:$headingMinutes){ForEach([0,1,2,5,10,15,20,30],id:\.self){Text($0==0 ? "Off":"\($0) min").tag($0)}}
                     }
                     DisclosureGroup("Aircraft labels"){
@@ -383,11 +386,11 @@ struct RadarView: View {
     }
     private func backfill(from:Double,to:Double) async {
         guard let index=try? await LocalAPI.shared.json(base,"/chunks/chunks.json"),!Task.isCancelled else{return}
-        for name in SkyChunkHistory.candidates(index,from:from).suffix(5){
+        for name in SkyChunkHistory.candidates(index,from:from){
             if Task.isCancelled{return}
             guard let chunk=try? await LocalAPI.shared.json(base,"/chunks/"+name),!Task.isCancelled else{continue}
             let points=SkyChunkHistory.points(chunk,from:from,to:to,allowed:Set(planes.map(\.id)))
-            for (id,new) in points{liveTrails[id]=SkyChunkHistory.merge(liveTrails[id] ?? [],new,cutoff:(lastSnapshot ?? to)-trailSeconds)}
+            for (id,new) in points{liveTrails[id]=TracePoint.currentLeg(SkyChunkHistory.merge(liveTrails[id] ?? [],new,cutoff:trailCutoff(lastSnapshot ?? to)))}
         }
     }
     private func loadFixture(){
@@ -633,15 +636,15 @@ struct RadarView: View {
                 let now=number(obj["now"]) ?? Date().timeIntervalSince1970
                 if Date().timeIntervalSince1970-now>90 {error="Receiver snapshot is stale."}
                 let previous=lastSnapshot;lastSnapshot=now
-                if trailSeconds>0 && (previous==nil || now-(previous ?? now)>15){backfillTask?.cancel();backfillTask=Task{await backfill(from:max(previous ?? now-trailSeconds,now-trailSeconds),to:now)}}
+                if trailsEnabled && (previous==nil || now-(previous ?? now)>15){backfillTask?.cancel();backfillTask=Task{await backfill(from:max(previous ?? trailCutoff(now),trailCutoff(now)),to:now)}}
                 var next:[String:[TracePoint]]=[:]
                 for a in planes {
-                    guard let lat=a.lat,let lon=a.lon,(number(a.raw["seen_pos"]) ?? 0)<60,trailSeconds>0 else{continue}
+                    guard let lat=a.lat,let lon=a.lon,(number(a.raw["seen_pos"]) ?? 0)<60,trailsEnabled else{continue}
                     let t=now-(number(a.raw["seen_pos"]) ?? 0)
-                    var points=(liveTrails[a.id] ?? []).filter{$0.time>=now-trailSeconds}
-                    if let last=points.last,t-last.time>60 {points=[]}
+                    var points=(liveTrails[a.id] ?? []).filter{$0.time>=trailCutoff(now)}
+                    if let last=points.last,t-last.time>600 {points=[]}
                     if points.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true {points.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
-                    next[a.id]=Array(points.suffix(240))
+                    next[a.id]=points
                 }
                 liveTrails=next
                 if let a=active,let lat=a.lat,let lon=a.lon {
@@ -660,7 +663,7 @@ struct RadarView: View {
             async let r=try? LocalAPI.shared.json(base,prefix+"recent_"+id+".json")
             let (full,recent)=await(f,r)
             if Task.isCancelled || selected != id{return}
-            if full != nil || recent != nil {let server=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]));let cutoff=server.last?.time ?? 0;trace=server+trace.filter{$0.time>cutoff}}
+            if full != nil || recent != nil {let server=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]));trace=SkyChunkHistory.merge(trace,server,cutoff:0)}
             do {try await Task.sleep(for:.seconds(10))} catch {return}
         }
     }

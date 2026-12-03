@@ -7,7 +7,7 @@ enum SkyAirframeAge {
         let parser=DateFormatter();parser.locale=Locale(identifier:"en_US_POSIX");parser.timeZone=cal.timeZone
         parser.dateFormat="yyyy-MM-dd"
         parser.isLenient=false
-        for key in ["first_flight_date","firstflightdate","built","manufacture_date","manufactured_date","year_manufactured","year_built","build_year"]{
+        for key in ["first_flight_date","firstflightdate","built","manufacture_date","manufactured_date","year_manufactured","year_built","build_year","year"]{
             guard let raw=values[key],!(raw is NSNull) else{continue}
             let v=String(describing:raw).trimmingCharacters(in:.whitespacesAndNewlines)
             if v.count==4,let year=Int(v),(1900...cal.component(.year,from:now)).contains(year){
