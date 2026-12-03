@@ -15,6 +15,7 @@ struct RadarView: View {
     @State private var backfillTask:Task<Void,Never>?
     @State private var enriched:[String:[String:Any]]=[:]
     @State private var photoCache:[String:[String:Any]]=[:]
+    @AppStorage("allowExternalAircraftPhotos") private var allowExternalPhotos=true
     private var fixture:Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("-sky-map-fixture")
@@ -98,8 +99,8 @@ struct RadarView: View {
                     }
                 }
     }
-    @MapContentBuilder private var trailContent:some MapContent {
-                ForEach(visible.filter{$0.id != selected && matches($0)}) {a in
+    @MapContentBuilder private func trailContent(_ drawn:[Aircraft],matched:Set<String>)->some MapContent {
+                ForEach(drawn.filter{$0.id != selected && matched.contains($0.id)}) {a in
                     if trailSeconds>0,let points=liveTrails[a.id]{
                         ForEach(SkyTrailRun.runs(points)){run in
                             MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground).opacity(0.8),style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
@@ -113,29 +114,35 @@ struct RadarView: View {
                     MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
                 }
     }
-    @MapContentBuilder private var markerContent:some MapContent {
-                ForEach(visible) { a in
+    @MapContentBuilder private func markerContent(_ drawn:[Aircraft],matched:Set<String>,labelText:[String:String])->some MapContent {
+                ForEach(drawn) { a in
                     if let c=coord(a) {
                         Annotation("",coordinate:c,anchor:.center) {
-                            SkyAircraftMarker(aircraft:a,scale:iconScale,mapHeading:cameraHeading,matched:matches(a)||a.id==selected,selected:a.id==selected,label:labels ? mapLabel(a):"",tap:{select(a,false)},hold:{select(a,true)})
+                            SkyAircraftMarker(aircraft:a,scale:iconScale,mapHeading:cameraHeading,matched:matched.contains(a.id)||a.id==selected,selected:a.id==selected,label:labelText[a.id] ?? "",tap:{select(a,false)},hold:{select(a,true)})
                         }
                     }
                 }
     }
     private var mapSurface:some View {
+        GeometryReader { geometry in
+        let drawn=visible
+        let matched=Set(drawn.filter{matches($0)}.map(\.id))
+        let labelText=mapLabels(drawn,matched:matched,size:geometry.size)
         MapReader { proxy in
             Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
                 receiverContent
-                trailContent
+                trailContent(drawn,matched:matched)
                 selectedContent
-                markerContent
+                markerContent(drawn,matched:matched,labelText:labelText)
             }.mapStyle(style)
-             .onMapCameraChange(frequency:.continuous){context in cameraRegion=context.region;cameraHeading=context.camera.heading}
              .onMapCameraChange(frequency:.onEnd){context in cameraEnded(context,proxy:proxy)}
              .simultaneousGesture(SpatialTapGesture().onEnded{value in mapTapped(value.location,proxy:proxy)})
-            }.ignoresSafeArea(edges:[.top,.bottom])
+            }
+        }.ignoresSafeArea(edges:[.top,.bottom])
     }
     private func cameraEnded(_ context:MapCameraUpdateContext,proxy:MapProxy){
+        cameraRegion=context.region
+        if abs(cameraHeading-context.camera.heading)>0.1{cameraHeading=context.camera.heading}
         guard camera.positionedByUser,following,let a=active,let c=coord(a),let p=proxy.convert(c,to:.local),let m=proxy.convert(context.region.center,to:.local) else{return}
         if hypot(p.x-m.x,p.y-m.y)>48{following=false}
     }
@@ -166,12 +173,11 @@ struct RadarView: View {
             if let a=active {
                 VStack(spacing:0){
                     SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
-                }.transition(.move(edge:.bottom)).zIndex(3)
+                }.transition(.move(edge:.bottom)).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
             }
     }
     private var mapScene:some View {
-        ZStack(alignment:.top){mapSurface;mapChrome;aircraftOverlay}
-            .animation(.spring(response:0.32,dampingFraction:0.9),value:selected)
+        ZStack(alignment:.top){mapSurface;mapChrome;aircraftOverlay.animation(.spring(response:0.28,dampingFraction:0.9),value:selected)}
     }
     private var filterSheet:some View {
             ScrollView {
@@ -218,6 +224,7 @@ struct RadarView: View {
                         Toggle("Show non-aircraft",isOn:$showGroundObjects)
                         Toggle("Receiver range rings",isOn:$showReceiverRings)
                         Toggle("Aircraft labels",isOn:$labels)
+                        Toggle("Online aircraft photo fallback",isOn:$allowExternalPhotos)
                         Text("Icon size: \(Int(iconScale*100))%")
                         Slider(value:$iconScale,in:0.5...1.5,step:0.1)
                     }
@@ -298,8 +305,9 @@ struct RadarView: View {
     private func refreshSelection() async {
         metadata=[:];photo=nil;photoRequested=true
         guard let a=active,a.validHex,!fixture else{return}
-        await fetchMetadata(a)
-        if !Task.isCancelled{await fetchPhoto(a)}
+        async let metadataTask:Void=fetchMetadata(a)
+        async let photoTask:Void=fetchPhoto(a)
+        _=await(metadataTask,photoTask)
     }
     private func runPoll() async {
         if fixture{loadFixture();return}
@@ -316,7 +324,8 @@ struct RadarView: View {
     }
     private func warningClock() async {
         while !Task.isCancelled{
-            warningNow=Date()
+            let now=Date()
+            if let last,now.timeIntervalSince(max(last,shownSince))>=5 {warningNow=now}
             do{try await Task.sleep(for:.seconds(1))}catch{return}
         }
     }
@@ -366,6 +375,16 @@ struct RadarView: View {
         routeCache["400002|FIN4LP"]=LocalRouteEntry(display:"BRU – HEL",updated:Date())
         routeCache["400003|LOT484"]=LocalRouteEntry(display:"OSL – WAW",updated:Date())
     }
+    private func mapLabels(_ drawn:[Aircraft],matched:Set<String>,size:CGSize)->[String:String] {
+        guard labels else{return [:]}
+        let candidates=drawn.compactMap{a -> SkyLabelCandidate? in
+            guard let c=coord(a) else{return nil}
+            return SkyLabelCandidate(id:a.id,coordinate:c,iconSize:CGFloat(28*iconScale*(AircraftIcons.scales[a.icon] ?? 1)),text:matched.contains(a.id) || a.id==selected ? mapLabel(a):"",selected:a.id==selected)
+        }
+        // Before the first camera callback, show icons only, never unplaced labels.
+        guard let region=cameraRegion else{return [:]}
+        return SkyLabelLayout.place(candidates,region:region,heading:cameraHeading,size:size)
+    }
     private func mapLabel(_ a:Aircraft)->String {
         let f=Set(labelFields.split(separator:",").map(String.init))
         var parts:[String]=[]
@@ -400,8 +419,17 @@ struct RadarView: View {
     }
     private func fetchPhoto(_ a:Aircraft) async {
         if let cached=photoCache[a.id]{photo=cached;return}
-        guard let j=try? await LocalAPI.shared.json(analytics,"/api/database/rows",["table":"photo_cache","q":a.id,"limit":"10"]),!Task.isCancelled,selected==a.id else{return}
-        photo=(j["rows"] as? [[String:Any]])?.first{string($0["icao"])?.lowercased()==a.id && string($0["thumbnail_url"]) != nil};if let photo{photoCache[a.id]=photo}
+        if let j=try? await LocalAPI.shared.json(analytics,"/api/database/rows",["table":"photo_cache","q":a.id,"limit":"10"]),
+           !Task.isCancelled,selected==a.id,
+           let cached=(j["rows"] as? [[String:Any]])?.first(where:{string($0["icao"])?.lowercased()==a.id && SkyPhotoInfo.local($0) != nil}),
+           let info=SkyPhotoInfo.local(cached) {
+            photoCache[a.id]=info.fields;photo=info.fields;return
+        }
+        guard allowExternalPhotos,!Task.isCancelled,selected==a.id else{return}
+        // Only the selected aircraft ICAO hex is sent; never a position or feed.
+        if let info=await SkyPhotoLookup.shared.lookup(a.id),!Task.isCancelled,selected==a.id{
+            photoCache[a.id]=info.fields;photo=info.fields
+        }
     }
     private func fetchMetadata(_ a:Aircraft) async {
         let code=a.id.uppercased()
@@ -420,7 +448,7 @@ struct RadarView: View {
         guard !base.isEmpty else {error="Configure your local tar1090 address in More.";return}
         var delay=1.0
         if let info=try? await LocalAPI.shared.json(base,"/data/receiver.json"),!Task.isCancelled {
-            delay=min(10,max(0.5,(number(info["refresh"]) ?? 1000)/1000))
+            delay=min(10,max(1,(number(info["refresh"]) ?? 1000)/1000))
             if let lat=number(info["lat"]),let lon=number(info["lon"]),(-90...90).contains(lat),(-180...180).contains(lon) {let c=CLLocationCoordinate2D(latitude:lat,longitude:lon);if receiver==nil{recenter(c)};receiver=c}
         }
         while !Task.isCancelled {

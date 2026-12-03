@@ -1,5 +1,6 @@
 import SwiftUI
 import MapKit
+import UIKit
 
 // Layout port of upstream AircraftSheet.kt (GPL-3.0-or-later).
 enum SkyFormat {
@@ -71,6 +72,9 @@ struct SkyAircraftPanel:View {
     let onAlert:()->Void
     @State private var peekHeight:CGFloat=178
     @GestureState private var dragY:CGFloat=0
+    private var bottomInset:CGFloat {
+        UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first(where:{$0.isKeyWindow})?.safeAreaInsets.bottom ?? 0
+    }
     private func n(_ key:String)->Double?{number(a.raw[key])}
     private func s(_ key:String)->String?{string(a.raw[key])}
     private var route:String?{string(metadata["route"])}
@@ -86,24 +90,34 @@ struct SkyAircraftPanel:View {
     }
     var body:some View {
         GeometryReader{g in
-        let collapsed=max(0,g.size.height-peekHeight)
-        let y=SkyPanelMotion.offset(full:g.size.height,peek:peekHeight,expanded:expanded,drag:dragY)
+        let peek=peekHeight+bottomInset
+        let collapsed=max(0,g.size.height-peek)
+        let y=SkyPanelMotion.offset(full:g.size.height,peek:peek,expanded:expanded,drag:dragY)
         VStack(spacing:0){
             VStack(spacing:0){
-                Capsule().fill(SkyColors.dim.opacity(0.4)).frame(width:36,height:4).padding(.top,8).padding(.bottom,6)
+                ZStack {
+                    Capsule().fill(SkyColors.dim.opacity(0.55)).frame(width:36,height:4)
+                    if expanded {
+                        HStack{Spacer();Button{withAnimation(.spring(response:0.28,dampingFraction:0.88)){expanded=false}}label:{Image(systemName:"chevron.down").font(.system(size:14,weight:.semibold)).frame(width:44,height:30).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("Collapse to map")}
+                    }
+                }.frame(height:28)
                 HStack(spacing:10){
                     VStack(alignment:.leading,spacing:4){
                         Text("HEX  "+a.id.uppercased()).font(.system(size:11,weight:.medium)).tracking(0.8).foregroundStyle(SkyColors.dim)
                         HStack(spacing:6){
-                            Text(a.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.65)
+                            Text(a.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.65).onLongPressGesture(perform:onFollow)
                             if following{Button(action:onFollow){Image(systemName:"mappin").font(.system(size:22)).foregroundStyle(SkyColors.accent)}.buttonStyle(.plain).accessibilityLabel("Stop following")}
                         }
                         if let model{Text(model).font(.system(size:14)).foregroundStyle(SkyColors.dim)}
                         if let route{Text(route).font(.system(size:16,weight:.semibold)).foregroundStyle(SkyColors.accent)}
                     }
                     Spacer(minLength:0)
-                    if !expanded,let u=photoURL(["thumbnail_url"]){
-                        Button{requested=true}label:{Group{if requested{AsyncImage(url:u){image in image.resizable().scaledToFill()}placeholder:{SkyColors.card}}else{ZStack{SkyColors.card;Image(systemName:"photo").foregroundStyle(SkyColors.dim)}}}.frame(width:120,height:80).clipShape(RoundedRectangle(cornerRadius:10))}.buttonStyle(.plain).accessibilityLabel("Load aircraft photograph")
+                    if !expanded,let u=photoURL(["thumbnail_url"]),let link=photoURL(["photo_link"]),let credit=string(photo?["photographer"]){
+                        Link(destination:link){
+                            SkyPhotoView(url:u).frame(width:120,height:80).clipped()
+                                .overlay(alignment:.bottomTrailing){Text("© "+credit).font(.system(size:8)).lineLimit(1).padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)}
+                                .clipShape(RoundedRectangle(cornerRadius:10))
+                        }.buttonStyle(.plain).accessibilityLabel("Aircraft photograph by "+credit)
                     }
                 }.padding(.horizontal,16)
                 GeometryReader{g in
@@ -115,13 +129,12 @@ struct SkyAircraftPanel:View {
                     }
                 }.frame(height:60).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
             }.background(GeometryReader{proxy in Color.clear.preference(key:SkyPeekHeight.self,value:proxy.size.height)})
-                .onPreferenceChange(SkyPeekHeight.self){height in if !expanded && dragY==0 && height>0{peekHeight=height}}
+                .onPreferenceChange(SkyPeekHeight.self){height in if !expanded && dragY==0 && height>0 && abs(peekHeight-height)>0.5{peekHeight=height}}
                 .contentShape(Rectangle())
                 .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header")
                 .onTapGesture{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded.toggle()}}
-                .onLongPressGesture(perform:onFollow)
                 .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded.toggle()}}
-                .gesture(DragGesture(minimumDistance:10).updating($dragY){v,state,_ in state=v.translation.height}.onEnded{v in
+                .highPriorityGesture(DragGesture(minimumDistance:6,coordinateSpace:.global).updating($dragY){v,state,_ in state=v.translation.height}.onEnded{v in
                     switch SkyPanelMotion.destination(expanded:expanded,translation:v.translation.height,predicted:v.predictedEndTranslation.height){
                     case .expanded:withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=true}
                     case .collapsed:withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=false}
@@ -133,7 +146,7 @@ struct SkyAircraftPanel:View {
                     VStack(alignment:.leading,spacing:8){
                         if photo != nil,let url=photoURL(["large_url","thumbnail_url"]){
                             if requested{
-                                AsyncImage(url:url){image in image.resizable().scaledToFill()}placeholder:{SkyColors.card}
+                                SkyPhotoView(url:url)
                                     .frame(maxWidth:.infinity).aspectRatio(1.5,contentMode:.fit).clipped().overlay(alignment:.bottomTrailing){
                                         Text("© "+(string(photo?["photographer"]) ?? "Unknown")+" · planespotters.net").font(.system(size:11)).foregroundStyle(.white).padding(8).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.55))
                                     }.clipShape(RoundedRectangle(cornerRadius:12))
@@ -175,17 +188,16 @@ struct SkyAircraftPanel:View {
                         SkyDetailSection(title:"All ADS-B fields",open:false){
                             SkyTileGrid(values:a.raw.keys.sorted().map{($0,String(describing:a.raw[$0] ?? "–"))})
                         }
-                    }.padding(.horizontal,12).padding(.bottom,16+g.safeAreaInsets.bottom)
+                    }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
                 }.scrollDisabled(!expanded || dragY != 0).accessibilityIdentifier("aircraft-expanded-body")
             }
             Spacer(minLength:0)
         }.frame(width:g.size.width,height:g.size.height,alignment:.top)
             .foregroundStyle(SkyColors.text)
-            .background(SkyColors.bg,in:UnevenRoundedRectangle(topLeadingRadius:24*min(1,y/max(1,collapsed)),topTrailingRadius:24*min(1,y/max(1,collapsed))))
-            .shadow(color:.black.opacity(0.28),radius:10,y:-3)
+            .background(SkyColors.bg,in:UnevenRoundedRectangle(topLeadingRadius:expanded ? 0:24,topTrailingRadius:expanded ? 0:24))
             .offset(y:y)
             .animation(.spring(response:0.32,dampingFraction:0.9),value:expanded)
-        }.clipped().background(alignment:.bottom){SkyColors.bg.frame(height:1).ignoresSafeArea(edges:.bottom)}
+        }.clipped().ignoresSafeArea(.container,edges:.bottom)
     }
     private func action(_ title:String,_ icon:String,_ fn:@escaping()->Void)->some View {
         Button(action:fn){HStack(spacing:8){SkyUIIcon(name:icon=="bell" ? "bell":"history",size:18);Text(title)}.font(.system(size:14,weight:.medium)).frame(maxWidth:.infinity).padding(.vertical,12).background(SkyColors.selected,in:Capsule()).foregroundStyle(SkyColors.text)}.buttonStyle(.plain)
@@ -210,17 +222,18 @@ struct SkyAircraftMarker:View {
     var body:some View{
         let size=CGFloat(28*scale*(AircraftIcons.scales[aircraft.icon] ?? 1))
         Image("ac_"+aircraft.icon).renderingMode(.template).resizable().scaledToFit().frame(width:size,height:size)
-            .foregroundStyle(color).shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:1,y:0)
-            .shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:-1,y:0)
-            .shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:0,y:1)
-            .shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:0,y:-1)
-            .shadow(color:.black,radius:0.6).rotationEffect(.degrees(aircraft.heading-mapHeading))
+            .foregroundStyle(color)
+            .shadow(color:selected ? .white:.clear,radius:1.1,x:1,y:0)
+            .shadow(color:selected ? .white:.clear,radius:1.1,x:-1,y:0)
+            .shadow(color:selected ? .white:.clear,radius:1.1,x:0,y:1)
+            .shadow(color:selected ? .white:.clear,radius:1.1,x:0,y:-1)
+            .rotationEffect(.degrees(aircraft.heading-mapHeading))
             .opacity(matched ? 1:0.45)
-            .overlay(alignment:.trailing){
+            .overlay(alignment:.leading){
                 if matched && !label.isEmpty{
-                    Text(label).font(.system(size:11)).foregroundStyle(Color(hex:0xF0F0F0)).multilineTextAlignment(.leading).fixedSize()
-                        .shadow(color:.black,radius:1,x:1,y:1).shadow(color:.black,radius:1,x:-1,y:-1)
-                        .alignmentGuide(.trailing){$0[.leading]-4}
+                    Text(label).font(.system(size:10)).foregroundStyle(Color(hex:0xF0F0F0)).multilineTextAlignment(.leading).fixedSize()
+                        .shadow(color:.black,radius:0.8,x:0,y:1)
+                        .offset(x:size+6)
                         .allowsHitTesting(false)
                 }
             }.contentShape(Rectangle()).onTapGesture(perform:tap).onLongPressGesture(perform:hold)
@@ -271,8 +284,8 @@ enum SkyPanelMotion {
         max(0,min(full,(expanded ? 0:max(0,full-peek))+drag))
     }
     static func destination(expanded:Bool,translation:CGFloat,predicted:CGFloat)->Destination {
-        if translation < -60 || predicted < -100{return .expanded}
-        if translation > 60 || predicted > 100{return expanded ? .collapsed:.dismissed}
+        if translation < -35 || predicted < -65{return .expanded}
+        if translation > 35 || predicted > 65{return expanded ? .collapsed:.dismissed}
         return expanded ? .expanded:.collapsed
     }
 }

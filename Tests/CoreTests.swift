@@ -101,6 +101,23 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(runs.count,3);XCTAssertEqual(runs.map(\.gap),[false,true,false])
         XCTAssertEqual(runs.first?.altitude,30000)
     }
+    func testPhotoParsingAndAttribution() {
+        let item:[String:Any]=["thumbnail":["src":"https://t.plnspttrs.net/photo.jpg"],"thumbnail_large":["src":"https://t.plnspttrs.net/large.jpg"],"link":"https://www.planespotters.net/photo/1","photographer":"Test photographer"]
+        let info=SkyPhotoInfo.parse(["photos":[item]])
+        XCTAssertEqual(info?.photographer,"Test photographer")
+        XCTAssertEqual(info?.large,"https://t.plnspttrs.net/large.jpg")
+        XCTAssertNotNil(info.flatMap{SkyPhotoInfo.local($0.fields)})
+        XCTAssertNil(SkyPhotoInfo.parse(["photos":[]]))
+        XCTAssertNil(SkyPhotoInfo.local(["thumbnail_url":"http://example.com/a.jpg"]))
+    }
+    func testLabelCollisionAndSelectedPriority() {
+        let a=SkyScreenLabel(id:"a",icon:CGRect(x:0,y:0,width:20,height:20),label:CGRect(x:25,y:0,width:70,height:20),text:"A",selected:false)
+        let b=SkyScreenLabel(id:"b",icon:CGRect(x:60,y:0,width:20,height:20),label:CGRect(x:85,y:0,width:50,height:20),text:"B",selected:true)
+        let result=SkyLabelLayout.nonOverlapping([a,b])
+        XCTAssertNil(result["a"])
+        XCTAssertEqual(result["b"],"B")
+        XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:40,predicted:40),.collapsed)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }
