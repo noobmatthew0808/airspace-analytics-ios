@@ -172,3 +172,56 @@ enum Geo {
         return (q/rad,(t/rad+540).truncatingRemainder(dividingBy:360)-180)
     }
 }
+
+struct SkyTrailRun:Identifiable {
+    var id:Int
+    var points:[TracePoint]
+    var altitude:Double?
+    var ground:Bool
+    var gap:Bool
+    static func runs(_ points:[TracePoint])->[SkyTrailRun] {
+        let leg=TracePoint.currentLeg(points)
+        guard leg.count>1 else{return []}
+        func band(_ p:TracePoint)->Double?{p.altitude.map{Double(Int($0)/500*500)}}
+        var out:[SkyTrailRun]=[],current=[leg[0]],alt=band(leg[0]),ground=leg[0].ground
+        func emit(_ p:[TracePoint],_ gap:Bool=false){if p.count>1{out.append(SkyTrailRun(id:out.count,points:p,altitude:alt,ground:ground,gap:gap))}}
+        for i in 1..<leg.count{
+            let p=leg[i],previous=leg[i-1]
+            if p.time-previous.time>60 {emit(current);emit([previous,p],true);current=[p];alt=band(p);ground=p.ground;continue}
+            current.append(p)
+            if band(p) != alt || p.ground != ground{emit(current);current=[p];alt=band(p);ground=p.ground}
+        }
+        emit(current)
+        return out
+    }
+}
+enum SkyChunkHistory{
+    static func candidates(_ object:[String:Any],from:Double)->[String]{
+        (object["chunks"] as? [String] ?? []).filter{name in
+            if ["current_large.gz","current_small.gz"].contains(name){return true}
+            guard name.range(of:"^chunk_[0-9]+\\.gz$",options:.regularExpression) != nil,let ms=Double(name.dropFirst(6).dropLast(3))else{return false}
+            return ms/1000>=from
+        }
+    }
+    static func points(_ object:[String:Any],from:Double,to:Double,allowed:Set<String>)->[String:[TracePoint]]{
+        var result:[String:[TracePoint]]=[:]
+        for snapshot in object["files"] as? [[String:Any]] ?? []{
+            guard let now=number(snapshot["now"])else{continue}
+            for row in snapshot["aircraft"] as? [[Any]] ?? []{
+                guard row.count>=7,let hex=string(row[0])?.lowercased(),allowed.contains(hex),let lat=number(row[4]),let lon=number(row[5]),(-90...90).contains(lat),(-180...180).contains(lon)else{continue}
+                let t=now-(number(row[6]) ?? 0)
+                guard t>=from,t<to else{continue}
+                result[hex,default:[]].append(TracePoint(time:t,lat:lat,lon:lon,altitude:number(row[1]),ground:string(row[1])=="ground",newLeg:false))
+            }
+        }
+        return result
+    }
+    static func merge(_ old:[TracePoint],_ new:[TracePoint],cutoff:Double)->[TracePoint]{
+        var out:[TracePoint]=[]
+        for p in (old+new).sorted(by:{$0.time<$1.time}) where p.time>=cutoff{
+            if let last=out.last,p.time-last.time<0.5 || (last.lat==p.lat && last.lon==p.lon){continue}
+            out.append(p)
+        }
+        return Array(out.suffix(300))
+    }
+}

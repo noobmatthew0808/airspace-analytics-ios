@@ -74,7 +74,7 @@ struct SkyAircraftPanel:View {
     private func n(_ key:String)->Double?{number(a.raw[key])}
     private func s(_ key:String)->String?{string(a.raw[key])}
     private var route:String?{string(metadata["route"])}
-    private var model:String?{s("desc") ?? string(metadata["description"]) ?? a.type}
+    private var model:String?{s("desc") ?? string(metadata["aircraft_type_desc"]) ?? string(metadata["description"]) ?? a.type}
     private var distance:Double? {
         if let nm=n("r_dst"){return nm}
         if let receiver,let lat=a.lat,let lon=a.lon{return CLLocation(latitude:lat,longitude:lon).distance(from:CLLocation(latitude:receiver.latitude,longitude:receiver.longitude))/1852}
@@ -140,7 +140,7 @@ struct SkyAircraftPanel:View {
                             }else{Button("Load aircraft photograph"){requested=true}.font(.subheadline).foregroundStyle(SkyColors.accent)}
                         }
                         SkyTileGrid(values:[
-                            ("Model",model),("Country",SkyCountry.of(a.id)),("Registration",a.registration ?? string(metadata["registration"])),("Type",a.type),("Squawk",s("squawk")),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(a.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
+                            ("Model",model),("Country",SkyCountry.of(a.id)),("Registration",a.registration ?? string(metadata["registration"])),("Type",a.type ?? string(metadata["aircraft_type"])),("Squawk",s("squawk")),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(a.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
                         ])
                         if let route{
                             VStack(alignment:.leading,spacing:4){
@@ -199,6 +199,7 @@ struct SkyMapButton:View {
 struct SkyAircraftMarker:View {
     let aircraft:Aircraft
     let scale:Double
+    var mapHeading:Double=0
     let matched:Bool
     let selected:Bool
     let label:String
@@ -212,7 +213,7 @@ struct SkyAircraftMarker:View {
             .shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:-1,y:0)
             .shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:0,y:1)
             .shadow(color:selected ? .white:.black,radius:selected ? 1.4:0.6,x:0,y:-1)
-            .shadow(color:.black,radius:0.6).rotationEffect(.degrees(aircraft.heading))
+            .shadow(color:.black,radius:0.6).rotationEffect(.degrees(aircraft.heading-mapHeading))
             .opacity(matched ? 1:0.45)
             .overlay(alignment:.trailing){
                 if matched && !label.isEmpty{
@@ -222,7 +223,7 @@ struct SkyAircraftMarker:View {
                         .allowsHitTesting(false)
                 }
             }.contentShape(Rectangle()).onTapGesture(perform:tap).onLongPressGesture(perform:hold)
-            .accessibilityLabel(aircraft.title+" "+aircraft.altitudeText)
+            .accessibilityElement(children:.ignore).accessibilityLabel(aircraft.title+" "+aircraft.altitudeText).accessibilityIdentifier("plane-"+aircraft.id).accessibilityAddTraits(.isButton)
     }
 }
 

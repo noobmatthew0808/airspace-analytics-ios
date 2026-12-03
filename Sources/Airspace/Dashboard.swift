@@ -93,6 +93,7 @@ struct DashboardScreen:View {
     }
 }
 struct DashboardWebView:UIViewRepresentable {
+    @Environment(\.skyFloatingBottomPadding) private var floatingBottom
     let url:URL
     var onError:(String?)->Void
     func makeCoordinator()->Coordinator {Coordinator(url:url,onError:onError)}
@@ -107,11 +108,13 @@ struct DashboardWebView:UIViewRepresentable {
         web.isOpaque=false;web.backgroundColor=UIColor(red:15/255,green:17/255,blue:23/255,alpha:1)
         web.scrollView.backgroundColor=web.backgroundColor
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.contentInset.bottom=floatingBottom
+        web.scrollView.verticalScrollIndicatorInsets.bottom=floatingBottom
         web.allowsBackForwardNavigationGestures=true
         web.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData))
         return web
     }
-    func updateUIView(_ uiView:WKWebView,context:Context) {context.coordinator.onError=onError}
+    func updateUIView(_ uiView:WKWebView,context:Context) {context.coordinator.onError=onError;uiView.scrollView.contentInset.bottom=floatingBottom;uiView.scrollView.verticalScrollIndicatorInsets.bottom=floatingBottom}
     static func dismantleUIView(_ uiView:WKWebView,coordinator:Coordinator) {
         uiView.stopLoading();uiView.navigationDelegate=nil;uiView.uiDelegate=nil
         uiView.loadHTMLString("",baseURL:nil)

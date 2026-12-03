@@ -2,6 +2,7 @@ import SwiftUI
 import MapKit
 
 struct HistoryView: View {
+    @Environment(\.skyFloatingBottomPadding) private var floatingBottom
     let base:String
     let receiver:String
     var initialQuery:String=""
@@ -56,7 +57,7 @@ struct HistoryView: View {
                     if more {Button("Load more recorded days"){Task{await load(append:true)}}.buttonStyle(.bordered).disabled(loading)}
                     if !loading && error==nil && displayRows.isEmpty {Text("No matching local records in the loaded results.").foregroundStyle(SkyColors.dim).font(.caption)}
                     Text("History from your receiver only. Worldwide Sky History is not queried.").font(.caption2).foregroundStyle(SkyColors.dim)
-                }.padding(16)
+                }.padding(16).padding(.bottom,floatingBottom)
             }.refreshable{await load(append:false)}
         }.onAppear{if query.isEmpty{query=initialQuery}}
          .task(id:base+"|"+query+"|"+mode){

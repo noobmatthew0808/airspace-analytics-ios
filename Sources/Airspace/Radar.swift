@@ -9,6 +9,13 @@ struct RadarView: View {
     @Binding var filterIndicator:Bool
     var isActive:Bool=true
     var onHistory:(String)->Void={_ in}
+    @State private var cameraRegion:MKCoordinateRegion?
+    @State private var cameraHeading=0.0
+    @State private var lastSnapshot:Double?
+    @State private var backfillTask:Task<Void,Never>?
+    @State private var enriched:[String:[String:Any]]=[:]
+    @State private var photoCache:[String:[String:Any]]=[:]
+    private var fixture:Bool {ProcessInfo.processInfo.arguments.contains("-sky-map-fixture")}
     @Environment(\.scenePhase) private var phase
     @State private var camera:MapCameraPosition = .automatic
     @State private var planes:[Aircraft]=[]
@@ -49,7 +56,7 @@ struct RadarView: View {
     @AppStorage("mapLabels") private var labels=true
     @State private var expanded=false
     private var positioned:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (number($0.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !$0.nonAircraft) }}
-    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0) || $0.id==selected}}
+    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0) || $0.id==selected}.sorted{a,b in let x=matches(a)||a.id==selected,y=matches(b)||b.id==selected;return x==y ? a.id<b.id:(!x && y)}}
     private var matchCount:Int {positioned.filter{matches($0)}.count}
     private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
     private func matches(_ a:Aircraft)->Bool {
@@ -65,15 +72,17 @@ struct RadarView: View {
     private func coordinate(_ p:TracePoint)->CLLocationCoordinate2D {.init(latitude:p.lat,longitude:p.lon)}
     private var headingCoords:[CLLocationCoordinate2D] {guard headingMinutes>0,let a=active,let c=coord(a),let speed=a.speed,speed>=30 else{return []};return (0...headingMinutes).map{m in let p=Geo.destination(lat:c.latitude,lon:c.longitude,bearing:a.heading,km:speed*1.852*Double(m)/60);return .init(latitude:p.0,longitude:p.1)}}
     private var connectionWarning:String? {
+        if fixture{return nil}
         if base.isEmpty{return "Configure local servers in Settings"}
         if last==nil && error != nil{return "Can’t reach server · retrying"}
         if let last {let age=Int(warningNow.timeIntervalSince(max(last,shownSince)));if age>=5{return "No update for \(age)s · retrying"}}
         return nil
     }
-    private var active:Aircraft? {planes.first{$0.id==selected}}
+    private var active:Aircraft? {positioned.first{$0.id==selected}}
     private func coord(_ a:Aircraft)->CLLocationCoordinate2D? {guard let lat=a.lat,let lon=a.lon else{return nil};return .init(latitude:lat,longitude:lon)}
     var body:some View {
         ZStack(alignment:.top) {
+            MapReader { proxy in
             Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
                 if let receiver {
                     Annotation("",coordinate:receiver,anchor:.center){Circle().fill(.white).frame(width:10,height:10).overlay(Circle().stroke(.black.opacity(0.7),lineWidth:1.5)).accessibilityLabel("Receiver")}
@@ -84,27 +93,34 @@ struct RadarView: View {
                         }
                     }
                 }
-                ForEach(visible.filter{$0.id != selected}) {a in
-                    if trailSeconds>0,let points=liveTrails[a.id],points.count>1 {
-                        MapPolyline(coordinates:points.map(coordinate)).stroke(matches(a) ? SkyColors.altitude(a.altitude,a.ground).opacity(0.55):SkyColors.dim.opacity(0.22),lineWidth:1.5)
+                ForEach(visible.filter{$0.id != selected && matches($0)}) {a in
+                    if trailSeconds>0,let points=liveTrails[a.id]{
+                        ForEach(SkyTrailRun.runs(points)){run in
+                            MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground).opacity(0.8),style:StrokeStyle(lineWidth:1.6,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
+                        }
                     }
                 }
                 if headingCoords.count>1 {MapPolyline(coordinates:headingCoords).stroke(SkyColors.accent,style:StrokeStyle(lineWidth:2,dash:[5,4]))}
-                ForEach(Array(leg.indices.dropFirst()),id:\.self) { i in
-                    let a=leg[i-1],b=leg[i]
-                    if !b.newLeg && b.time-a.time <= 600 {
-                        MapPolyline(coordinates:[.init(latitude:a.lat,longitude:a.lon),.init(latitude:b.lat,longitude:b.lon)])
-                            .stroke(SkyColors.altitude(a.altitude,a.ground),style:StrokeStyle(lineWidth:3,dash:b.time-a.time>60 ? [3,5] : []))
-                    }
+                ForEach(SkyTrailRun.runs(leg)){run in
+                    MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
                 }
                 ForEach(visible) { a in
                     if let c=coord(a) {
                         Annotation("",coordinate:c,anchor:.center) {
-                            SkyAircraftMarker(aircraft:a,scale:iconScale,matched:matches(a)||a.id==selected,selected:a.id==selected,label:labels ? mapLabel(a):"",tap:{select(a,false)},hold:{select(a,true)})
+                            SkyAircraftMarker(aircraft:a,scale:iconScale,mapHeading:cameraHeading,matched:matches(a)||a.id==selected,selected:a.id==selected,label:labels ? mapLabel(a):"",tap:{select(a,false)},hold:{select(a,true)})
                         }
                     }
                 }
-            }.mapStyle(style).ignoresSafeArea(edges:[.top,.bottom])
+            }.mapStyle(style)
+             .onMapCameraChange(frequency:.continuous){context in cameraRegion=context.region;cameraHeading=context.camera.heading}
+             .onMapCameraChange(frequency:.onEnd){context in
+                if camera.positionedByUser,following,let a=active,let c=coord(a),let p=proxy.convert(c,to:.local),let m=proxy.convert(context.region.center,to:.local),hypot(p.x-m.x,p.y-m.y)>48{following=false}
+             }
+             .simultaneousGesture(SpatialTapGesture().onEnded{value in
+                let closest=visible.compactMap{a -> (Aircraft,CGFloat)? in guard let c=coord(a),let p=proxy.convert(c,to:.local) else{return nil};return (a,hypot(p.x-value.location.x,p.y-value.location.y))}.min{$0.1<$1.1}
+                if let hit=closest,hit.1<22{if selected != hit.0.id{select(hit.0,false)}}else{dismissAircraft()}
+             })
+            }.ignoresSafeArea(edges:[.top,.bottom])
             VStack(spacing:8) {
                 ZStack(alignment:.topTrailing){
                     VStack(spacing:8) {
@@ -123,7 +139,7 @@ struct RadarView: View {
             }
             if let a=active {
                 VStack(spacing:0){
-                    SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){recenter(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
+                    SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
                 }.transition(.move(edge:.bottom)).zIndex(3)
             }
         }.animation(.spring(response:0.32,dampingFraction:0.9),value:selected)
@@ -223,11 +239,46 @@ struct RadarView: View {
             }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationBackground(SkyColors.bg)
         }.sheet(isPresented:$showAlertPage) {if let a=alertAircraft {AircraftAlertEditor(base:analytics,aircraft:a)}}
          .sheet(isPresented:$showPast) {HistoryView(base:analytics,receiver:base,initialQuery:active?.id ?? "")}
-         .task(id:selected ?? "") {metadata=[:];photo=nil;photoRequested=false;if let a=active,a.validHex {await fetchMetadata(a);await fetchPhoto(a)}}
-         .task(id:base+"|"+String(describing:phase)+"|"+String(isActive)+"|"+String(advancedMatchers.count)+"|"+labelFields) {if phase == .active && isActive {await pollRoutes()}}
-         .task(id:base+"|"+String(describing:phase)+"|"+String(isActive)) { if phase == .active && isActive {shownSince=Date();await poll()} }
+         .task(id:selected ?? "") {metadata=[:];photo=nil;photoRequested=true;if let a=active,a.validHex,!fixture {async let m:Void=fetchMetadata(a);async let p:Void=fetchPhoto(a);_=await(m,p)}}
+         .task(id:base+"|"+String(describing:phase)+"|"+String(isActive)+"|"+String(advancedMatchers.count)+"|"+labelFields) {if phase == .active && isActive && !fixture {await pollRoutes()}}
+         .task(id:base+"|"+String(describing:phase)+"|"+String(isActive)) { if fixture{loadFixture()}else if phase == .active && isActive {shownSince=Date();await poll()} }
          .task {while !Task.isCancelled {warningNow=Date();do{try await Task.sleep(for:.seconds(1))}catch{return}}}
-         .task(id:selected) {trace=[];if let id=selected, id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil {await loadTrace(id)}}
+         .task(id:(selected ?? "")+"|"+String(isActive)) {if !fixture && isActive{if let id=selected,id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil {await loadTrace(id)}}}
+         .onChange(of:isActive){_,active in if !active{backfillTask?.cancel();backfillTask=nil}}
+    }
+    private func enrich(_ raw:[String:Any])->[String:Any]{
+        guard let id=string(raw["hex"])?.lowercased(),let meta=enriched[id] else{return raw}
+        var result=raw
+        for (k,m) in [("r","registration"),("t","aircraft_type"),("desc","aircraft_type_desc")] where string(result[k])==nil {if let v=string(meta[m]){result[k]=v}}
+        return result
+    }
+    private func backfill(from:Double,to:Double) async {
+        guard let index=try? await LocalAPI.shared.json(base,"/chunks/chunks.json"),!Task.isCancelled else{return}
+        for name in SkyChunkHistory.candidates(index,from:from).suffix(5){
+            if Task.isCancelled{return}
+            guard let chunk=try? await LocalAPI.shared.json(base,"/chunks/"+name),!Task.isCancelled else{continue}
+            let points=SkyChunkHistory.points(chunk,from:from,to:to,allowed:Set(planes.map(\.id)))
+            for (id,new) in points{liveTrails[id]=SkyChunkHistory.merge(liveTrails[id] ?? [],new,cutoff:(lastSnapshot ?? to)-trailSeconds)}
+        }
+    }
+    private func loadFixture(){
+        guard planes.isEmpty else{return}
+        receiver = .init(latitude:58.41,longitude:15.62)
+        camera = .region(MKCoordinateRegion(center:.init(latitude:58.45,longitude:15.4),latitudinalMeters:260000,longitudinalMeters:260000))
+        let data:[[String:Any]]=[
+            ["hex":"4400f3","flight":"EJU98JR","t":"A320","r":"OE-IDO","desc":"AIRBUS A-320","lat":58.431,"lon":14.643,"alt_baro":38975,"alt_geom":38975,"gs":445,"baro_rate":0,"track":186,"squawk":"7675","category":"A3","r_dst":29.3],
+            ["hex":"400001","flight":"BAW783C","t":"A20N","lat":58.78,"lon":14.4,"alt_baro":34700,"gs":441,"track":48],
+            ["hex":"400002","flight":"FIN4LP","t":"A320","lat":58.25,"lon":16.15,"alt_baro":37000,"gs":432,"track":40],
+            ["hex":"400003","flight":"LOT484","t":"B38M","lat":57.85,"lon":15.05,"alt_baro":39000,"gs":471,"track":150]
+        ]
+        planes=data.compactMap(Aircraft.init);last=Date()
+        for a in planes {
+            guard let lat=a.lat,let lon=a.lon else{continue}
+            liveTrails[a.id]=(0...4).map{i in let p=Geo.destination(lat:lat,lon:lon,bearing:a.heading+180,km:Double(4-i)*3);return TracePoint(time:Double(i)*15,lat:p.0,lon:p.1,altitude:a.altitude,ground:false,newLeg:false)}
+        }
+        routeCache["400001|BAW783C"]=LocalRouteEntry(display:"ARN – LHR",updated:Date())
+        routeCache["400002|FIN4LP"]=LocalRouteEntry(display:"BRU – HEL",updated:Date())
+        routeCache["400003|LOT484"]=LocalRouteEntry(display:"OSL – WAW",updated:Date())
     }
     private func mapLabel(_ a:Aircraft)->String {
         let f=Set(labelFields.split(separator:",").map(String.init))
@@ -253,7 +304,7 @@ struct RadarView: View {
                 if !batch.isEmpty {
                     let items=batch.map{$0.id.uppercased()+":"+($0.callsign ?? "")}.joined(separator:",")
                     if let data=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":items]),!Task.isCancelled,let rows=data["aircraft"] as? [String:[String:Any]] {
-                        for a in batch {routeCache[routeKey(a)]=LocalRouteEntry(display:string(rows[a.id.uppercased()]?["route"]),updated:now)}
+                        for a in batch {let row=rows[a.id.uppercased()] ?? [:];routeCache[routeKey(a)]=LocalRouteEntry(display:string(row["route"]),updated:now);enriched[a.id]=row}
                     }
                 }
                 routeCache=routeCache.filter{now.timeIntervalSince($0.value.updated)<900}
@@ -262,8 +313,9 @@ struct RadarView: View {
         }
     }
     private func fetchPhoto(_ a:Aircraft) async {
+        if let cached=photoCache[a.id]{photo=cached;return}
         guard let j=try? await LocalAPI.shared.json(analytics,"/api/database/rows",["table":"photo_cache","q":a.id,"limit":"10"]),!Task.isCancelled,selected==a.id else{return}
-        photo=(j["rows"] as? [[String:Any]])?.first{string($0["icao"])?.lowercased()==a.id && string($0["thumbnail_url"]) != nil}
+        photo=(j["rows"] as? [[String:Any]])?.first{string($0["icao"])?.lowercased()==a.id && string($0["thumbnail_url"]) != nil};if let photo{photoCache[a.id]=photo}
     }
     private func fetchMetadata(_ a:Aircraft) async {
         let code=a.id.uppercased()
@@ -271,9 +323,12 @@ struct RadarView: View {
         guard let j=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":query]),!Task.isCancelled,selected==a.id else{return}
         metadata=(j["aircraft"] as? [String:[String:Any]])?[code] ?? [:]
         routeCache[routeKey(a)]=LocalRouteEntry(display:string(metadata["route"]),updated:Date())
+        if let details=try? await LocalAPI.shared.json(analytics,"/api/aircraft/"+a.id),!Task.isCancelled,selected==a.id,let historic=details["aircraft"] as? [String:Any]{for (k,v) in historic where string(metadata[k])==nil{metadata[k]=v}}
+        enriched[a.id]=metadata
     }
     private func dismissAircraft(){withAnimation(.spring(response:0.32,dampingFraction:0.9)){selected=nil;expanded=false;following=false;trace=[]}}
-    private func select(_ a:Aircraft,_ follow:Bool) {if selected != a.id{expanded=false};selected=a.id;following=follow;if follow,let c=coord(a){recenter(c)}}
+    private func select(_ a:Aircraft,_ follow:Bool) {if selected != a.id{expanded=false;trace=liveTrails[a.id] ?? []};selected=a.id;following=follow;if follow,let c=coord(a){followPosition(c)}}
+    private func followPosition(_ c:CLLocationCoordinate2D){if let r=cameraRegion{withAnimation(.linear(duration:0.9)){camera = .region(MKCoordinateRegion(center:c,span:r.span))}}else{recenter(c)}}
     private func recenter(_ c:CLLocationCoordinate2D) {camera = .region(MKCoordinateRegion(center:c,latitudinalMeters:120000,longitudinalMeters:120000))}
     private func poll() async {
         guard !base.isEmpty else {error="Configure your local tar1090 address in More.";return}
@@ -288,9 +343,11 @@ struct RadarView: View {
                 guard !Task.isCancelled else{return}
                 guard let rows=obj["aircraft"] as? [[String:Any]] else {throw LANError.badPayload}
                 var unique:[String:Aircraft]=[:]
-                rows.compactMap(Aircraft.init).forEach {unique[$0.id]=$0}
+                rows.compactMap{row in Aircraft(enrich(row))}.forEach {unique[$0.id]=$0}
                 planes=unique.values.sorted{$0.id<$1.id};last=Date();error=nil
                 let now=number(obj["now"]) ?? Date().timeIntervalSince1970
+                let previous=lastSnapshot;lastSnapshot=now
+                if trailSeconds>0 && (previous==nil || now-(previous ?? now)>15){backfillTask?.cancel();backfillTask=Task{await backfill(from:max(previous ?? now-trailSeconds,now-trailSeconds),to:now)}}
                 var next:[String:[TracePoint]]=[:]
                 for a in planes {
                     guard let lat=a.lat,let lon=a.lon,(number(a.raw["seen_pos"]) ?? 0)<60,trailSeconds>0 else{continue}
@@ -301,7 +358,11 @@ struct RadarView: View {
                     next[a.id]=Array(points.suffix(240))
                 }
                 liveTrails=next
-                if following,let a=active,let c=coord(a){recenter(c)}
+                if let a=active,let lat=a.lat,let lon=a.lon {
+                    let t=now-(number(a.raw["seen_pos"]) ?? 0)
+                    if trace.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true{trace.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
+                    if following{followPosition(.init(latitude:lat,longitude:lon))}
+                }else if selected != nil{dismissAircraft()}
             } catch {if Task.isCancelled{return};self.error="Receiver unavailable · \(error.localizedDescription)"}
             do {try await Task.sleep(for:.seconds(error == nil ? delay : max(5,delay)))} catch {return}
         }
@@ -313,7 +374,7 @@ struct RadarView: View {
             async let r=try? LocalAPI.shared.json(base,prefix+"recent_"+id+".json")
             let (full,recent)=await(f,r)
             if Task.isCancelled || selected != id{return}
-            if full != nil || recent != nil {trace=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]))}
+            if full != nil || recent != nil {let server=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]));let cutoff=server.last?.time ?? 0;trace=server+trace.filter{$0.time>cutoff}}
             do {try await Task.sleep(for:.seconds(10))} catch {return}
         }
     }

@@ -95,6 +95,7 @@ struct ErrorCard: View {
     var body:some View {Label(message,systemImage:"exclamationmark.circle").font(.subheadline).foregroundStyle(SkyColors.dim).skyCard()}
 }
 struct SettingsView: View {
+    @Environment(\.skyFloatingBottomPadding) private var floatingBottom
     @Binding var analytics:String
     @Binding var receiver:String
     var openPage:(DashboardPage)->Void
@@ -140,7 +141,7 @@ struct SettingsView: View {
                     }
                     Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()
                     Text("Local connection · v0.2 integration preview").font(.caption).foregroundStyle(SkyColors.dim)
-                }.padding(16)
+                }.padding(16).padding(.bottom,floatingBottom)
             }
         }.onAppear {a=analytics;r=receiver}
     }
