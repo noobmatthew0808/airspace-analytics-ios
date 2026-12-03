@@ -1,292 +1,137 @@
 import SwiftUI
-import MapKit
+import UIKit
 
-struct RadarView: View {
-    let base:String
-    let analytics:String
-    var navigationBar:AnyView=AnyView(EmptyView())
-    @Binding var filterRequest:Int
-    @Binding var filterIndicator:Bool
-    @Environment(\.scenePhase) private var phase
-    @State private var camera:MapCameraPosition = .automatic
-    @State private var planes:[Aircraft]=[]
-    @State private var receiver:CLLocationCoordinate2D?
-    @AppStorage("skyRangeRings") private var showReceiverRings=false
-    @State private var selected:String?
-    @State private var following=false
-    @State private var trace:[TracePoint]=[]
-    @State private var last:Date?
-    @State private var error:String?
-    @State private var filter=MapFilter()
-    @AppStorage("dimFiltered") private var dimFiltered=false
-    @AppStorage("iconScale") private var iconScale=1.0
-    @AppStorage("showGroundObjects") private var showGroundObjects=false
-    @Binding var showFilters:Bool
-    @AppStorage("mapStyle") private var mapStyle="Standard"
-    @AppStorage("trailSeconds") private var trailSeconds=90.0
-    @AppStorage("headingMinutes") private var headingMinutes=0
-    @AppStorage("mapLabelFields") private var labelFields="callsign,altitude"
-    @State private var liveTrails:[String:[TracePoint]]=[:]
-    @State private var metadata:[String:Any]=[:]
-    @State private var showAlertPage=false
-    @State private var alertAircraft:Aircraft?
-    @State private var photo:[String:Any]?
-    @State private var photoRequested=false
-    @State private var routeCache:[String:LocalRouteEntry]=[:]
-    @State private var showPast=false
-    @State private var showLayers=false
-    @AppStorage("quickFilterPresets") private var presetData=Data()
-    @State private var presetName=""
-    @AppStorage("advancedFilterData") private var advancedData=Data()
-    @State private var advanced:[SavedAdvancedFilter]=[]
-    @State private var advancedMatchers:[AdvancedRules.Matcher]=[]
-    @State private var showAdvanced=false
-    @AppStorage("mapLabels") private var labels=true
-    @State private var expanded=false
-    private var positioned:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (number($0.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !$0.nonAircraft) }}
-    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0) || $0.id==selected}}
-    private var matchCount:Int {positioned.filter{matches($0)}.count}
-    private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
-    private func matches(_ a:Aircraft)->Bool {
-        filter.matches(a) && (advancedMatchers.isEmpty || advancedMatchers.contains{$0(RuleContext(aircraft:a,route:routeCache[routeKey(a)]?.route))})
+extension Color {
+    init(hex:UInt32) {self.init(red:Double((hex >> 16)&255)/255,green:Double((hex >> 8)&255)/255,blue:Double(hex&255)/255)}
+}
+enum SkyColors {
+    static let bg=Color(hex:0x0F1117), card=Color(hex:0x1A1D27), accent=Color(hex:0x4F8FF7), selected=Color(hex:0x233456), dim=Color(hex:0x8B8FA3), text=Color(hex:0xE4E6EB), border=Color(hex:0x2A2D3A)
+    static func altitude(_ a:Double?,_ ground:Bool)->Color {let (r,g,b)=AltitudePalette.rgb(a,ground:ground);return Color(red:r,green:g,blue:b)}
+}
+extension View {
+    func skyCard()->some View {padding(14).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:16))}
+}
+enum Tab: String, CaseIterable {
+    case map="Map", filters="Filters", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="Settings"
+    var icon:String {switch self {case .map:return "antenna.radiowaves.left.and.right";case .filters:return "line.3.horizontal.decrease";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "gearshape"}}
+}
+@main struct AirspaceApp: App {
+    var body:some Scene {WindowGroup {RootView().preferredColorScheme(.dark).tint(SkyColors.accent)}}
+}
+struct RootView: View {
+    @AppStorage("analyticsURL") private var analytics=""
+    @AppStorage("receiverURL") private var receiver=""
+    @State private var tab:Tab = .map
+    @State private var morePage:DashboardPage?
+    @State private var filterRequest=0
+    @State private var filterIndicator=false
+    @State private var filterOpen=false
+    @AppStorage("keepScreenOn") private var keepScreenOn=false
+    private var navBar:some View {
+        HStack(spacing:4) {
+            ForEach([Tab.map,.filters,.traffic,.history,.alerts,.more],id:\.self) {t in
+                Button {
+                    if t == .filters {tab = .map;filterRequest+=1;filterOpen=true;return}
+                    filterOpen=false
+                    if tab==t && t == .more {morePage=nil};tab=t
+                } label:{
+                    VStack(spacing:2) {
+                        ZStack(alignment:.topTrailing) {
+                            Image(systemName:t.icon).font(.system(size:22))
+                            if t == .filters && filterIndicator{Circle().fill(SkyColors.accent).frame(width:8,height:8).offset(x:3,y:-1)}
+                        }
+                        Text(t.rawValue).font(.system(size:11,weight:.medium)).lineLimit(1)
+                    }.frame(maxWidth:.infinity).frame(height:52)
+                     .foregroundStyle((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.text : SkyColors.dim)
+                     .background((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.selected : .clear,in:Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
+            }
+        }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
+         .padding(.horizontal,12).padding(.bottom,12)
     }
-    private func updateAdvanced() {
-        advancedMatchers=advanced.filter{$0.enabled}.compactMap{try? $0.compiled()}
-        if let data=try? JSONEncoder().encode(advanced){advancedData=data}
-    }
-    private var presets:[NamedQuickFilter] {(try? JSONDecoder().decode([NamedQuickFilter].self,from:presetData)) ?? []}
-    private var style:MapStyle {switch mapStyle {case "Satellite":return .imagery;case "Hybrid":return .hybrid;default:return .standard(elevation:.flat,emphasis:.muted,pointsOfInterest:.excludingAll,showsTraffic:false)}}
-    private func setPresets(_ list:[NamedQuickFilter]){if let data=try? JSONEncoder().encode(list){presetData=data}}
-    private func coordinate(_ p:TracePoint)->CLLocationCoordinate2D {.init(latitude:p.lat,longitude:p.lon)}
-    private var headingCoords:[CLLocationCoordinate2D] {guard headingMinutes>0,let a=active,let c=coord(a),let speed=a.speed,speed>=30 else{return []};return (0...headingMinutes).map{m in let p=Geo.destination(lat:c.latitude,lon:c.longitude,bearing:a.heading,km:speed*1.852*Double(m)/60);return .init(latitude:p.0,longitude:p.1)}}
-    private var active:Aircraft? {planes.first{$0.id==selected}}
-    private func coord(_ a:Aircraft)->CLLocationCoordinate2D? {guard let lat=a.lat,let lon=a.lon else{return nil};return .init(latitude:lat,longitude:lon)}
     var body:some View {
-        ZStack(alignment:.top) {
-            Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
-                if let receiver {
-
-                    if showReceiverRings {
-                        ForEach([20,50,100],id:\.self){ km in
-                            MapPolyline(coordinates:RangeRings.outline(center:receiver,km:Double(km)))
-                                .stroke(SkyColors.dim.opacity(0.65),style:StrokeStyle(lineWidth:1,dash:[5,5]))
-                        }
-                    }
-                }
-                ForEach(visible.filter{$0.id != selected}) {a in
-                    if trailSeconds>0,let points=liveTrails[a.id],points.count>1 {
-                        MapPolyline(coordinates:points.map(coordinate)).stroke(matches(a) ? SkyColors.altitude(a.altitude,a.ground).opacity(0.55):SkyColors.dim.opacity(0.22),lineWidth:1.5)
-                    }
-                }
-                if headingCoords.count>1 {MapPolyline(coordinates:headingCoords).stroke(SkyColors.accent,style:StrokeStyle(lineWidth:2,dash:[5,4]))}
-                ForEach(Array(leg.indices.dropFirst()),id:\.self) { i in
-                    let a=leg[i-1],b=leg[i]
-                    if !b.newLeg && b.time-a.time <= 600 {
-                        MapPolyline(coordinates:[.init(latitude:a.lat,longitude:a.lon),.init(latitude:b.lat,longitude:b.lon)])
-                            .stroke(SkyColors.altitude(a.altitude,a.ground),style:StrokeStyle(lineWidth:3,dash:b.time-a.time>60 ? [3,5] : []))
-                    }
-                }
-                ForEach(visible) { a in
-                    if let c=coord(a) {
-                        Annotation("",coordinate:c,anchor:.center) {
-                            SkyAircraftMarker(aircraft:a,scale:iconScale,matched:matches(a)||a.id==selected,selected:a.id==selected,label:labels ? mapLabel(a):"",tap:{select(a,false)},hold:{select(a,true)})
-                        }
-                    }
-                }
-            }.mapStyle(style).ignoresSafeArea(edges:[.top,.bottom])
-            VStack(spacing:8) {
-                ZStack(alignment:.topTrailing){
-                    VStack(spacing:8) {
-                        if let error {Text(error).font(.system(size:12,weight:.medium)).padding(.horizontal,10).padding(.vertical,6).background(Color(hex:0x4A1D1D),in:RoundedRectangle(cornerRadius:8))}
-                        if filter.active || !advancedMatchers.isEmpty {
-                            HStack(spacing:8){
-                                Button{showFilters=true}label:{HStack(spacing:8){Image(systemName:"line.3.horizontal.decrease").foregroundStyle(SkyColors.accent);Text("Filter on · \(max(0,positioned.count-matchCount)) "+(dimFiltered ? "dimmed":"hidden")).font(.system(size:14,weight:.medium))}}.buttonStyle(.plain)
-                                Button{filter=MapFilter();for i in advanced.indices{advanced[i].enabled=false};updateAdvanced()}label:{Image(systemName:"xmark").font(.system(size:14)).frame(width:32,height:36)}.buttonStyle(.plain)
-                            }.padding(.leading,12).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
-                        }
-                    }.frame(maxWidth:.infinity).padding(.trailing,48)
-                    SkyMapButton(icon:"square.3.layers.3d",label:"Map layers"){showLayers=true}
-                }.padding(12)
-                Spacer()
-                navigationBar
-            }
-            if let a=active {
+        Group {
+            if tab == .map {
+                RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,showFilters:$filterOpen)
+            } else {
                 VStack(spacing:0){
-                    if !expanded{Spacer(minLength:0)}
-                    SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){recenter(c)}},onDismiss:{selected=nil;following=false;expanded=false;trace=[]},onHistory:{expanded=false;showPast=true},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
-                }.transition(.move(edge:.bottom))
+                    Group{
+                        switch tab {
+                        case .map,.filters:EmptyView()
+                        case .traffic:DashboardScreen(base:analytics,page:.traffic)
+                        case .live:DashboardScreen(base:analytics,page:.live)
+                        case .history:HistoryView(base:analytics,receiver:receiver)
+                        case .alerts:DashboardScreen(base:analytics,page:.alerts)
+                        case .more:
+                            if let page=morePage{DashboardScreen(base:analytics,page:page,onBack:{morePage=nil})}
+                            else{SettingsView(analytics:$analytics,receiver:$receiver,openPage:{morePage=$0})}
+                        }
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    navBar
+                }
             }
-        }.onChange(of:filterRequest){_,_ in showFilters=true}
-         .onChange(of:filter.active){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .sheet(isPresented:$showFilters) {
+        }.background(SkyColors.bg.ignoresSafeArea())
+         .onAppear {UIApplication.shared.isIdleTimerDisabled=keepScreenOn}
+         .onChange(of:keepScreenOn){_,value in UIApplication.shared.isIdleTimerDisabled=value}
+    }
+}
+
+struct ScreenHeader: View {
+    let title:String
+    var body:some View {Text(title).font(.title2.bold()).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,10)}
+}
+struct ErrorCard: View {
+    let message:String
+    var body:some View {Label(message,systemImage:"exclamationmark.circle").font(.subheadline).foregroundStyle(SkyColors.dim).skyCard()}
+}
+struct SettingsView: View {
+    @Binding var analytics:String
+    @Binding var receiver:String
+    var openPage:(DashboardPage)->Void
+    @AppStorage("keepScreenOn") private var keepScreenOn=false
+    @State private var a=""
+    @State private var r=""
+    @State private var status=""
+    @State private var checking=false
+    @FocusState private var editingServer:Bool
+    var body:some View {
+        VStack(spacing:0) {
+            ScreenHeader(title:"Settings")
             ScrollView {
-                VStack(alignment:.leading,spacing:12){
-                    HStack{Text("Filters").font(.system(size:22,weight:.medium));Spacer();Button("Clear all"){filter=MapFilter();for i in advanced.indices{advanced[i].enabled=false};updateAdvanced()}.font(.system(size:14,weight:.medium))}
-                    HStack(spacing:12){
-                        Image(systemName:"magnifyingglass").foregroundStyle(SkyColors.dim)
-                        TextField("Callsign, registration, type or hex",text:$filter.text).autocorrectionDisabled().textInputAutocapitalization(.characters)
-                        if !filter.text.isEmpty{Button{filter.text=""}label:{Image(systemName:"xmark").foregroundStyle(SkyColors.dim)}}
-                    }.padding(12).overlay(RoundedRectangle(cornerRadius:6).stroke(SkyColors.dim,lineWidth:1))
-                    if !filter.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
-                        let hits=positioned.filter{$0.matches(filter.text)}
-                        if hits.isEmpty{Text("No aircraft on the map match").foregroundStyle(SkyColors.dim).font(.subheadline)}
-                        ForEach(Array(hits.prefix(12))){a in
-                            Button{showFilters=false;select(a,false);if let c=coord(a){recenter(c)}}label:{
-                                HStack(spacing:12){
-                                    Image(systemName:"airplane").foregroundStyle(SkyColors.accent)
-                                    VStack(alignment:.leading){Text(a.title).font(.system(size:16,weight:.semibold));Text([a.registration,a.type,a.id.uppercased()].compactMap{$0}.joined(separator:" · ")).font(.caption).foregroundStyle(SkyColors.dim)}
-                                    Spacer();Text(a.altitudeText).font(.subheadline)
-                                }.padding(.vertical,6)
-                            }.buttonStyle(.plain)
-                        }
+                VStack(alignment:.leading,spacing:12) {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("Local servers").font(.headline)
+                        Text("Airspace Analytics").foregroundStyle(SkyColors.dim).font(.caption)
+                        TextField("http://192.168.x.x:8088",text:$a).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).focused($editingServer)
+                        Divider()
+                        Text("tar1090").foregroundStyle(SkyColors.dim).font(.caption)
+                        TextField("http://192.168.x.x:1090",text:$r).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        Button("Save and test") {
+                            editingServer=false
+                            do {
+                                _=try LANAddress.url(a,path:"/api/health");_=try LANAddress.url(r,path:"/data/receiver.json")
+                                analytics=a.trimmingCharacters(in:.whitespacesAndNewlines);receiver=r.trimmingCharacters(in:.whitespacesAndNewlines)
+                                checking=true;status=""
+                                Task {
+                                    defer {checking=false}
+                                    do {
+                                        _=try await LocalAPI.shared.json(analytics,"/api/health")
+                                        _=try await LocalAPI.shared.json(receiver,"/data/receiver.json")
+                                        status="Both local servers responded."
+                                    } catch {status=error.localizedDescription}
+                                }
+                            } catch {status=error.localizedDescription}
+                        }.buttonStyle(.borderedProminent).disabled(checking)
+                        if checking {ProgressView()}
+                        if !status.isEmpty {Text(status).font(.caption)}
+                    }.skyCard()
+                    ForEach([DashboardPage.home,.live,.flights,.settings,.database],id:\.self){page in
+                        Button {openPage(page)} label:{HStack{Label(page.title,systemImage:page.icon);Spacer();Image(systemName:"chevron.right").foregroundStyle(SkyColors.dim)}.skyCard()}.buttonStyle(.plain)
                     }
-                    HStack{Text("Saved filters").font(.system(size:14,weight:.medium));Spacer();Button("New"){showFilters=false;showAdvanced=true}}
-                    if advanced.isEmpty{Text("Build your own filters using aircraft fields and geographic areas.").font(.caption).foregroundStyle(SkyColors.dim)}
-                    ForEach($advanced){$item in
-                        HStack{Button{showFilters=false;showAdvanced=true}label:{Text(item.name).foregroundStyle(SkyColors.text)};Spacer();Toggle("",isOn:$item.enabled).labelsHidden().onChange(of:item.enabled){_,_ in updateAdvanced()}}
-                    }
-                    Text("Aircraft").font(.system(size:14,weight:.medium)).padding(.top,4)
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:8)],alignment:.leading,spacing:8){
-                        ForEach(AircraftKind.allCases,id:\.self){k in
-                            SkyFilterChip(title:k.rawValue,selected:filter.kinds.contains(k)){if filter.kinds.contains(k){filter.kinds.remove(k)}else{filter.kinds.insert(k)}}
-                        }
-                    }
-                    Text("Flags").font(.system(size:14,weight:.medium)).padding(.top,4)
-                    HStack(spacing:8){ForEach(AircraftFlag.allCases,id:\.self){f in SkyFilterChip(title:f.rawValue,selected:filter.flags.contains(f)){if filter.flags.contains(f){filter.flags.remove(f)}else{filter.flags.insert(f)}}}}
-                    Text("Altitude").font(.system(size:14,weight:.medium))
-                    HStack{Text("\(Int(filter.minFt)) ft");Spacer();Text(filter.maxFt>=45000 ? "Any altitude":"\(Int(filter.maxFt)) ft")}.font(.subheadline).foregroundStyle(SkyColors.dim)
-                    SkyAltitudeBand(low:$filter.minFt,high:$filter.maxFt)
-                    Text("Several chips in one group show any of them; the groups, altitude, search and saved filters must all match.").font(.caption).foregroundStyle(SkyColors.dim)
-                    DisclosureGroup("Map appearance"){
-                        Toggle("Dim other aircraft",isOn:$dimFiltered)
-                        Toggle("Show non-aircraft",isOn:$showGroundObjects)
-                        Toggle("Receiver range rings",isOn:$showReceiverRings)
-                        Toggle("Aircraft labels",isOn:$labels)
-                        Text("Icon size: \(Int(iconScale*100))%")
-                        Slider(value:$iconScale,in:0.5...1.5,step:0.1)
-                    }
-                    DisclosureGroup("Quick presets"){
-                        ForEach(presets){p in HStack{Button(p.name){filter=p.filter};Spacer();Button(role:.destructive){setPresets(presets.filter{$0.id != p.id})}label:{Image(systemName:"trash")}}}
-                        TextField("Filter name",text:$presetName)
-                        Button("Save current filter"){let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines);if !name.isEmpty{setPresets(presets+[NamedQuickFilter(name:name,filter:filter)]);presetName=""}}
-                    }
-                }.padding(.horizontal,20).padding(.top,18).padding(.bottom,24)
-            }.presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(SkyColors.bg)
-        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
-         .onAppear{advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced();filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
-         .sheet(isPresented:$showLayers) {
-            NavigationStack {
-                Form {
-                    Picker("Map style",selection:$mapStyle){ForEach(["Standard","Satellite","Hybrid"],id:\.self){Text($0)}}
-                    Section("Trails") {
-                        Text("Recent trails: \(Int(trailSeconds)) seconds")
-                        Slider(value:$trailSeconds,in:0...300,step:30)
-                        Picker("Heading projection",selection:$headingMinutes){ForEach([0,1,2,5,10,15,20,30],id:\.self){Text($0==0 ? "Off":"\($0) min").tag($0)}}
-                    }
-                    Section("Aircraft labels") {
-                        Toggle("Show labels",isOn:$labels)
-                        ForEach(["callsign","registration","type","route","altitude","speed","vertical_rate","squawk"],id:\.self){f in
-                            Toggle(f.replacingOccurrences(of:"_",with:" ").capitalized,isOn:Binding(get:{labelFields.split(separator:",").contains(Substring(f))},set:{on in
-                                var fields=Set(labelFields.split(separator:",").map(String.init));if on{fields.insert(f)}else{fields.remove(f)};labelFields=fields.sorted().joined(separator:",")
-                            }))
-                        }
-                    }
-                }.navigationTitle("Map layers").toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){showLayers=false}}}
-            }.presentationDetents([.medium,.large])
-        }.sheet(isPresented:$showAlertPage) {if let a=alertAircraft {AircraftAlertEditor(base:analytics,aircraft:a)}}
-         .sheet(isPresented:$showPast) {HistoryView(base:analytics,receiver:base,initialQuery:active?.id ?? "")}
-         .task(id:selected ?? "") {metadata=[:];photo=nil;photoRequested=false;if let a=active,a.validHex {await fetchMetadata(a);await fetchPhoto(a)}}
-         .task(id:base+"|"+String(describing:phase)+"|"+String(advancedMatchers.count)+"|"+labelFields) {if phase == .active {await pollRoutes()}}
-         .task(id:base+"|"+String(describing:phase)) { if phase == .active {await poll()} }
-         .task(id:selected) {trace=[];if let id=selected, id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil {await loadTrace(id)}}
-    }
-    private func mapLabel(_ a:Aircraft)->String {
-        let f=Set(labelFields.split(separator:",").map(String.init))
-        var parts:[String]=[]
-        if f.contains("callsign"){parts.append(a.title)}
-        if f.contains("registration"),let r=a.registration,r != a.title{parts.append(r)}
-        if f.contains("type"),let t=a.type{parts.append(t)}
-        let identity=parts.joined(separator:" ")
-        let route=f.contains("route") ? routeCache[routeKey(a)]?.display?.replacingOccurrences(of:" – ",with:"-") ?? "":""
-        parts=[]
-        if f.contains("altitude"),let alt=SkyFormat.labelAltitude(a){parts.append(alt)}
-        if f.contains("speed"),let speed=a.speed{parts.append("\(Int(speed))kt")}
-        if f.contains("vertical_rate"),let rate=number(a.raw["baro_rate"]) ?? number(a.raw["geom_rate"]),abs(rate)>=200{parts.append(rate>0 ? "↑":"↓")}
-        if f.contains("squawk"),let squawk=string(a.raw["squawk"]){parts.append(squawk)}
-        return [identity,route,parts.joined(separator:" ")].filter{!$0.isEmpty}.joined(separator:"\n")
-    }
-    private func routeKey(_ a:Aircraft)->String {a.id+"|"+(a.callsign ?? "")}
-    private func pollRoutes() async {
-        while !Task.isCancelled {
-            if !analytics.isEmpty && (labelFields.contains("route") || advanced.contains(where:{$0.enabled && ($0.ruleJSON.contains("route") || $0.ruleJSON.contains("origin") || $0.ruleJSON.contains("destination"))})) {
-                let now=Date()
-                let batch=Array(positioned.filter{$0.validHex && $0.callsign != nil && (routeCache[routeKey($0)].map{now.timeIntervalSince($0.updated)>120} ?? true)}.prefix(60))
-                if !batch.isEmpty {
-                    let items=batch.map{$0.id.uppercased()+":"+($0.callsign ?? "")}.joined(separator:",")
-                    if let data=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":items]),!Task.isCancelled,let rows=data["aircraft"] as? [String:[String:Any]] {
-                        for a in batch {routeCache[routeKey(a)]=LocalRouteEntry(display:string(rows[a.id.uppercased()]?["route"]),updated:now)}
-                    }
-                }
-                routeCache=routeCache.filter{now.timeIntervalSince($0.value.updated)<900}
+                    Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()
+                    Text("Local connection · v0.2 integration preview").font(.caption).foregroundStyle(SkyColors.dim)
+                }.padding(16)
             }
-            do {try await Task.sleep(for:.seconds(30))}catch{return}
-        }
-    }
-    private func fetchPhoto(_ a:Aircraft) async {
-        guard let j=try? await LocalAPI.shared.json(analytics,"/api/database/rows",["table":"photo_cache","q":a.id,"limit":"10"]),!Task.isCancelled,selected==a.id else{return}
-        photo=(j["rows"] as? [[String:Any]])?.first{string($0["icao"])?.lowercased()==a.id && string($0["thumbnail_url"]) != nil}
-    }
-    private func fetchMetadata(_ a:Aircraft) async {
-        let code=a.id.uppercased()
-        let query=code+(a.callsign.map{":"+String($0)} ?? "")
-        guard let j=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":query]),!Task.isCancelled,selected==a.id else{return}
-        metadata=(j["aircraft"] as? [String:[String:Any]])?[code] ?? [:]
-        routeCache[routeKey(a)]=LocalRouteEntry(display:string(metadata["route"]),updated:Date())
-    }
-    private func select(_ a:Aircraft,_ follow:Bool) {if selected==a.id && !follow{selected=nil;expanded=false;following=false;return};expanded=false;selected=a.id;following=follow;if follow,let c=coord(a){recenter(c)}}
-    private func recenter(_ c:CLLocationCoordinate2D) {camera = .region(MKCoordinateRegion(center:c,latitudinalMeters:120000,longitudinalMeters:120000))}
-    private func poll() async {
-        guard !base.isEmpty else {error="Configure your local tar1090 address in More.";return}
-        var delay=1.0
-        if let info=try? await LocalAPI.shared.json(base,"/data/receiver.json"),!Task.isCancelled {
-            delay=min(10,max(0.5,(number(info["refresh"]) ?? 1000)/1000))
-            if let lat=number(info["lat"]),let lon=number(info["lon"]),(-90...90).contains(lat),(-180...180).contains(lon) {let c=CLLocationCoordinate2D(latitude:lat,longitude:lon);if receiver==nil{recenter(c)};receiver=c}
-        }
-        while !Task.isCancelled {
-            do {
-                let obj=try await LocalAPI.shared.json(base,"/data/aircraft.json")
-                guard !Task.isCancelled else{return}
-                guard let rows=obj["aircraft"] as? [[String:Any]] else {throw LANError.badPayload}
-                var unique:[String:Aircraft]=[:]
-                rows.compactMap(Aircraft.init).forEach {unique[$0.id]=$0}
-                planes=unique.values.sorted{$0.id<$1.id};last=Date();error=nil
-                let now=number(obj["now"]) ?? Date().timeIntervalSince1970
-                var next:[String:[TracePoint]]=[:]
-                for a in planes {
-                    guard let lat=a.lat,let lon=a.lon,(number(a.raw["seen_pos"]) ?? 0)<60,trailSeconds>0 else{continue}
-                    let t=now-(number(a.raw["seen_pos"]) ?? 0)
-                    var points=(liveTrails[a.id] ?? []).filter{$0.time>=now-trailSeconds}
-                    if let last=points.last,t-last.time>60 {points=[]}
-                    if points.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true {points.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
-                    next[a.id]=Array(points.suffix(240))
-                }
-                liveTrails=next
-                if following,let a=active,let c=coord(a){recenter(c)}
-            } catch {if Task.isCancelled{return};self.error="Receiver unavailable · \(error.localizedDescription)"}
-            do {try await Task.sleep(for:.seconds(error == nil ? delay : max(5,delay)))} catch {return}
-        }
-    }
-    private func loadTrace(_ id:String) async {
-        let prefix="/data/traces/"+String(id.suffix(2))+"/trace_"
-        while !Task.isCancelled {
-            async let f=try? LocalAPI.shared.json(base,prefix+"full_"+id+".json")
-            async let r=try? LocalAPI.shared.json(base,prefix+"recent_"+id+".json")
-            let (full,recent)=await(f,r)
-            if Task.isCancelled || selected != id{return}
-            if full != nil || recent != nil {trace=TracePoint.merge(TracePoint.parse(full ?? [:]),TracePoint.parse(recent ?? [:]))}
-            do {try await Task.sleep(for:.seconds(10))} catch {return}
-        }
+        }.onAppear {a=analytics;r=receiver}
     }
 }
