@@ -135,7 +135,7 @@ actor SkyVisiblePhotoStore {
         return result
     }
     func needsWarmup(base:String,hex:String,registration:String?,external:Bool)->Bool {
-        let k=key(base,hex,external)
+        let k=key(base,hex,registration,external)
         if inFlight[k] != nil{return false}
         guard let entry=entries[k],entry.expiry>Date() else{return true}
         guard let info=entry.info,let url=URL(string:info.thumbnail) else{return false}
