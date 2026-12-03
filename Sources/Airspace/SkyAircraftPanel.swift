@@ -141,7 +141,7 @@ struct SkyAircraftPanel:View {
                 }.frame(height:60).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
             }
                 .contentShape(Rectangle())
-                .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header")
+                .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header").accessibilityValue(expanded ? "Expanded":"Collapsed")
                 .onTapGesture{settle(expanded ? .collapsed:.expanded)}
                 .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){settle(expanded ? .collapsed:.expanded)}
                 .highPriorityGesture(headerDrag)
@@ -194,7 +194,7 @@ struct SkyAircraftPanel:View {
                         }
                     }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
                      .background(SkyScrollPullBridge(enabled:expanded,onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
-                }.scrollDisabled(!expanded).accessibilityIdentifier("aircraft-expanded-body").accessibilityHidden(!expanded).allowsHitTesting(expanded)
+                }.scrollDisabled(!expanded).accessibilityIdentifier(expanded ? "aircraft-expanded-body":"aircraft-collapsed-body").accessibilityHidden(!expanded).allowsHitTesting(expanded)
             }
             Spacer(minLength:0)
         }.frame(width:g.size.width,height:g.size.height,alignment:.top)

@@ -28,19 +28,21 @@ struct SkyScrollPullBridge:UIViewRepresentable {
         private var distance:CGFloat=0
         private var startedAtTop=false
         private var originalBounces=true
+        private var originalAlwaysBounce=false
         init(_ parent:SkyScrollPullBridge){self.parent=parent}
         func attach(_ v:UIView){
             var ancestor=v.superview
             while let current=ancestor {
                 if let s=current as? UIScrollView {
-                    if scroll !== s {detach();scroll=s;originalBounces=s.bounces;s.panGestureRecognizer.addTarget(self,action:#selector(pan(_:)))}
+                    if scroll !== s {detach();scroll=s;originalBounces=s.bounces;originalAlwaysBounce=s.alwaysBounceVertical;s.panGestureRecognizer.addTarget(self,action:#selector(pan(_:)))}
+                    if parent.enabled {s.alwaysBounceVertical=true} else {s.alwaysBounceVertical=originalAlwaysBounce}
                     return
                 }
                 ancestor=current.superview
             }
         }
         func detach(){
-            if let s=scroll{s.panGestureRecognizer.removeTarget(self,action:#selector(pan(_:)));s.bounces=originalBounces}
+            if let s=scroll{s.panGestureRecognizer.removeTarget(self,action:#selector(pan(_:)));s.bounces=originalBounces;s.alwaysBounceVertical=originalAlwaysBounce}
             scroll=nil;origin=nil;distance=0
         }
         @objc private func pan(_ gesture:UIPanGestureRecognizer){
@@ -52,7 +54,7 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             case .began:origin=nil;distance=0;startedAtTop=atTop;originalBounces=s.bounces
             case .changed:
                 guard parent.enabled else{return}
-                if origin==nil,atTop,translation>0,velocity>=0 {
+                if origin==nil,atTop,translation>0,(startedAtTop || velocity>=0) {
                     origin=startedAtTop ? 0:translation
                     s.bounces=false
                 }

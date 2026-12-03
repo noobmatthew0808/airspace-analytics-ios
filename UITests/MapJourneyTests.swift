@@ -22,18 +22,23 @@ final class MapJourneyTests:XCTestCase{
         XCTAssertTrue(body.waitForExistence(timeout:10),"Header tap must expand the same panel")
         XCTAssertTrue(app.staticTexts["REGISTRATION"].exists)
         capture("03-aircraft-expanded",app)
+        let expandedTop=header.frame.minY
         let down=header.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.07))
         down.press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.55)))
-        let collapsed=NSPredicate(format:"exists == false")
-        expectation(for:collapsed,evaluatedWith:body)
+        // The detail view remains mounted for animation; check that the panel actually moves down.
+        let collapsed=NSPredicate { _,_ in header.exists && header.frame.minY > expandedTop+100 && !body.isHittable }
+        expectation(for:collapsed,evaluatedWith:header)
         waitForExpectations(timeout:10)
+        capture("03b-header-drag-collapsed",app)
         let up=header.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.06))
         up.press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.28)))
         XCTAssertTrue(body.waitForExistence(timeout:10),"Drag must expand the panel")
+        XCTAssertTrue(body.isHittable)
+        XCTAssertEqual(header.frame.minY,expandedTop,accuracy:30)
         capture("04-aircraft-drag-expanded",app)
         // A pull starting inside the scroll content at its top must collapse the panel.
         body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.86)))
-        expectation(for:collapsed,evaluatedWith:body)
+        expectation(for:collapsed,evaluatedWith:header)
         waitForExpectations(timeout:10)
         XCTAssertTrue(header.exists)
         capture("05-scroll-pull-collapsed",app)
