@@ -1,239 +1,137 @@
 import SwiftUI
-import MapKit
+import UIKit
 
-// Layout port of upstream AircraftSheet.kt (GPL-3.0-or-later).
-enum SkyFormat {
-    static func integer(_ n:Double)->String {String(String(format:"%.0f",n).reversed().enumerated().map{($0.offset>0 && $0.offset%3==0 ? " ":"")+String($0.element)}.joined().reversed()).replacingOccurrences(of:"- ",with:"-")}
-    static func feet(_ n:Double?)->String? {n.map{integer($0)+" ft"}}
-    static func knots(_ n:Double?)->String? {n.map{String(format:"%.0f kt",$0)}}
-    static func rate(_ n:Double?)->String? {n.map{($0>0 ? "+":$0<0 ? "−":"")+integer(abs($0))+" ft/min"}}
-    static func deg(_ n:Double?)->String? {n.map{String(format:"%.0f°",$0)}}
-    static func decimal(_ n:Double?,_ unit:String)->String? {n.map{String(format:"%.1f",$0)+unit}}
-    static func altitude(_ a:Aircraft)->String? {a.ground ? "Ground":feet(a.altitude)}
-    static func labelAltitude(_ a:Aircraft)->String? {if a.ground{return "GND"};return a.altitude.map{ $0>=5000 ? String(format:"FL%03d",Int($0)/100):String(format:"%.0fft",$0)}}
-    static func vertical(_ a:Aircraft)->Double? {number(a.raw["baro_rate"]) ?? number(a.raw["geom_rate"])}
-    static func category(_ s:String?)->String? {
-        let names=["A1":"Light","A2":"Small","A3":"Large","A4":"High vortex large","A5":"Heavy","A6":"High performance","A7":"Rotorcraft","B1":"Glider","B2":"Lighter than air","B3":"Parachutist","B4":"Ultralight","B6":"UAV","B7":"Space vehicle","C1":"Emergency vehicle","C2":"Service vehicle","C3":"Obstacle"]
-        return s.map{code in names[code].map{code+" · "+$0} ?? code}
-    }
-    static func flags(_ flags:Int)->String? {let v=[(1,"Military"),(2,"Interesting"),(4,"PIA"),(8,"LADD")].filter{flags & $0.0 != 0}.map{$0.1};return v.isEmpty ? nil:v.joined(separator:", ")}
-    static func source(_ s:String?)->String? {guard let s else{return nil};return ["adsb_icao":"ADS-B","adsb_icao_nt":"ADS-B","adsr_icao":"ADS-R","tisb_icao":"TIS-B","tisb_trackfile":"TIS-B","tisb_other":"TIS-B","mlat":"MLAT","mode_s":"Mode S","adsc":"ADS-C"][s] ?? s}
+extension Color {
+    init(hex:UInt32) {self.init(red:Double((hex >> 16)&255)/255,green:Double((hex >> 8)&255)/255,blue:Double(hex&255)/255)}
 }
-struct SkyTile:View {
-    let label:String
-    let value:String?
-    var marker:String?=nil
-    var markerColor:Color=SkyColors.dim
-    var body:some View {
-        VStack(alignment:.leading,spacing:3) {
-            Text(label.uppercased()).font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1)
-            HStack(spacing:4){
-                if let marker{Text(marker).foregroundStyle(markerColor).font(.system(size:16))}
-                Text(value ?? "–").font(.system(size:16,weight:.medium)).lineLimit(2)
+enum SkyColors {
+    static let bg=Color(hex:0x0F1117), card=Color(hex:0x1A1D27), accent=Color(hex:0x4F8FF7), selected=Color(hex:0x233456), dim=Color(hex:0x8B8FA3), text=Color(hex:0xE4E6EB), border=Color(hex:0x2A2D3A)
+    static func altitude(_ a:Double?,_ ground:Bool)->Color {let (r,g,b)=AltitudePalette.rgb(a,ground:ground);return Color(red:r,green:g,blue:b)}
+}
+extension View {
+    func skyCard()->some View {padding(14).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:16))}
+}
+enum Tab: String, CaseIterable {
+    case map="Map", filters="Filters", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="Settings"
+    var icon:String {switch self {case .map:return "antenna.radiowaves.left.and.right";case .filters:return "line.3.horizontal.decrease";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "gearshape"}}
+}
+@main struct AirspaceApp: App {
+    var body:some Scene {WindowGroup {RootView().preferredColorScheme(.dark).tint(SkyColors.accent)}}
+}
+struct RootView: View {
+    @AppStorage("analyticsURL") private var analytics=""
+    @AppStorage("receiverURL") private var receiver=""
+    @State private var tab:Tab = .map
+    @State private var morePage:DashboardPage?
+    @State private var filterRequest=0
+    @State private var filterIndicator=false
+    @State private var filterOpen=false
+    @AppStorage("keepScreenOn") private var keepScreenOn=false
+    private var navBar:some View {
+        HStack(spacing:4) {
+            ForEach([Tab.map,.filters,.traffic,.history,.alerts,.more],id:\.self) {t in
+                Button {
+                    if t == .filters {tab = .map;filterRequest+=1;filterOpen=true;return}
+                    filterOpen=false
+                    if tab==t && t == .more {morePage=nil};tab=t
+                } label:{
+                    VStack(spacing:2) {
+                        ZStack(alignment:.topTrailing) {
+                            Image(systemName:t.icon).font(.system(size:22))
+                            if t == .filters && filterIndicator{Circle().fill(SkyColors.accent).frame(width:8,height:8).offset(x:3,y:-1)}
+                        }
+                        Text(t.rawValue).font(.system(size:11,weight:.medium)).lineLimit(1)
+                    }.frame(maxWidth:.infinity).frame(height:52)
+                     .foregroundStyle((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.text : SkyColors.dim)
+                     .background((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.selected : .clear,in:Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
             }
-        }.padding(.horizontal,12).padding(.vertical,10).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
-    }
-}
-struct SkyTileGrid:View {
-    let values:[(String,String?)]
-    var body:some View {
-        let present=values.compactMap{pair in pair.1.map{(pair.0,$0)}}
-        LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:8){
-            ForEach(present.indices,id:\.self){i in SkyTile(label:present[i].0,value:present[i].1)}
-        }
-    }
-}
-struct SkyDetailSection<Content:View>:View {
-    let title:String
-    @State var open:Bool
-    @ViewBuilder var content:()->Content
-    var body:some View {
-        VStack(spacing:0){
-            Button{withAnimation(.easeInOut(duration:0.18)){open.toggle()}}label:{
-                HStack{Text(title.uppercased()).font(.system(size:14,weight:.medium));Spacer();Image(systemName:open ? "chevron.up":"chevron.down").font(.system(size:14))}
-                    .foregroundStyle(SkyColors.dim).padding(.horizontal,4).padding(.vertical,12)
-            }.buttonStyle(.plain)
-            if open{content()}
-        }
-    }
-}
-struct SkyAircraftPanel:View {
-    let a:Aircraft
-    let metadata:[String:Any]
-    let photo:[String:Any]?
-    let receiver:CLLocationCoordinate2D?
-    @Binding var expanded:Bool
-    @Binding var requested:Bool
-    let following:Bool
-    let onFollow:()->Void
-    let onDismiss:()->Void
-    let onHistory:()->Void
-    let onAlert:()->Void
-    private func n(_ key:String)->Double?{number(a.raw[key])}
-    private func s(_ key:String)->String?{string(a.raw[key])}
-    private var route:String?{string(metadata["route"])}
-    private var model:String?{s("desc") ?? string(metadata["description"]) ?? a.type}
-    private var distance:Double? {
-        if let nm=n("r_dst"){return nm}
-        if let receiver,let lat=a.lat,let lon=a.lon{return CLLocation(latitude:lat,longitude:lon).distance(from:CLLocation(latitude:receiver.latitude,longitude:receiver.longitude))/1852}
-        return nil
-    }
-    private func photoURL(_ keys:[String])->URL? {
-        for key in keys{if let str=string(photo?[key]),let u=URL(string:str),u.scheme=="https",u.user==nil,u.password==nil{return u}}
-        return nil
+        }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
+         .padding(.horizontal,12).padding(.bottom,12)
     }
     var body:some View {
-        VStack(spacing:0){
-            VStack(spacing:0){
-                Capsule().fill(SkyColors.dim.opacity(0.4)).frame(width:36,height:4).padding(.top,8).padding(.bottom,6)
-                HStack(spacing:10){
-                    VStack(alignment:.leading,spacing:2){
-                        HStack(spacing:6){
-                            Text(a.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.65)
-                            if following{Button(action:onFollow){Image(systemName:"mappin").font(.system(size:22)).foregroundStyle(SkyColors.accent)}.buttonStyle(.plain).accessibilityLabel("Stop following")}
+        Group {
+            if tab == .map {
+                RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,showFilters:$filterOpen)
+            } else {
+                VStack(spacing:0){
+                    Group{
+                        switch tab {
+                        case .map,.filters:EmptyView()
+                        case .traffic:DashboardScreen(base:analytics,page:.traffic)
+                        case .live:DashboardScreen(base:analytics,page:.live)
+                        case .history:HistoryView(base:analytics,receiver:receiver)
+                        case .alerts:DashboardScreen(base:analytics,page:.alerts)
+                        case .more:
+                            if let page=morePage{DashboardScreen(base:analytics,page:page,onBack:{morePage=nil})}
+                            else{SettingsView(analytics:$analytics,receiver:$receiver,openPage:{morePage=$0})}
                         }
-                        if let model{Text(model).font(.system(size:14)).foregroundStyle(SkyColors.dim)}
-                        if let route{Text(route).font(.system(size:16,weight:.semibold)).foregroundStyle(SkyColors.accent)}
-                    }
-                    Spacer(minLength:0)
-                    if !expanded,requested,let u=photoURL(["thumbnail_url"]){
-                        AsyncImage(url:u){image in image.resizable().scaledToFill()}placeholder:{SkyColors.card}.frame(width:120,height:80).clipShape(RoundedRectangle(cornerRadius:10))
-                    }
-                }.padding(.horizontal,16)
-                HStack(spacing:8){
-                    SkyTile(label:"Baro alt",value:SkyFormat.altitude(a),marker:a.ground ? "●":(SkyFormat.vertical(a) ?? 0)>=200 ? "▲":(SkyFormat.vertical(a) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(a.altitude,a.ground)).frame(maxWidth:.infinity)
-                    SkyTile(label:"V/S",value:SkyFormat.rate(SkyFormat.vertical(a))).frame(maxWidth:.infinity)
-                    SkyTile(label:"Speed",value:SkyFormat.knots(a.speed)).frame(maxWidth:.infinity)
-                }.padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
-            }.contentShape(Rectangle())
-                .onTapGesture{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded.toggle()}}
-                .onLongPressGesture(perform:onFollow)
-                .gesture(DragGesture(minimumDistance:18).onEnded{v in
-                    if v.translation.height < -45{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=true}}
-                    else if v.translation.height > 45{if expanded{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=false}}else{onDismiss()}}
-                })
-            if expanded{
-                ScrollView {
-                    VStack(alignment:.leading,spacing:8){
-                        if photo != nil,let url=photoURL(["large_url","thumbnail_url"]){
-                            if requested{
-                                AsyncImage(url:url){image in image.resizable().scaledToFill()}placeholder:{SkyColors.card}
-                                    .frame(maxWidth:.infinity).aspectRatio(1.5,contentMode:.fit).clipped().overlay(alignment:.bottomTrailing){
-                                        Text("© "+(string(photo?["photographer"]) ?? "Unknown")+" · planespotters.net").font(.system(size:11)).foregroundStyle(.white).padding(8).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.55))
-                                    }.clipShape(RoundedRectangle(cornerRadius:12))
-                                if let link=photoURL(["photo_link"]){Link("View original photograph",destination:link).font(.caption)}
-                            }else{Button("Load aircraft photograph"){requested=true}.font(.subheadline).foregroundStyle(SkyColors.accent)}
-                        }
-                        SkyTileGrid(values:[
-                            ("Model",model),("Country",SkyCountry.of(a.id)),("Registration",a.registration ?? string(metadata["registration"])),("Type",a.type),("Squawk",s("squawk")),("ICAO hex",a.id.uppercased()),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(a.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
-                        ])
-                        if let route{
-                            VStack(alignment:.leading,spacing:4){
-                                Text("ROUTE").font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim)
-                                Text(route).font(.system(size:16,weight:.semibold)).foregroundStyle(SkyColors.accent)
-                            }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
-                        }
-                        if a.validHex{
-                            HStack(spacing:8){
-                                action("Past flights","clock.arrow.circlepath",onHistory)
-                                action("Alert me","bell",onAlert)
-                            }
-                        }
-                        SkyDetailSection(title:"Position",open:true){
-                            SkyTileGrid(values:[
-                                ("Geometric alt.",SkyFormat.feet(n("alt_geom"))),("Track",SkyFormat.deg(n("track"))),("Position",a.lat.flatMap{lat in a.lon.map{String(format:"%.3f°, %.3f°",lat,$0)}}),("Distance",SkyFormat.decimal(distance," nm")),("Bearing",SkyFormat.deg(n("r_dir"))),("Position age",SkyFormat.decimal(n("seen_pos")," s"))
-                            ])
-                        }
-                        SkyDetailSection(title:"Speed",open:false){
-                            SkyTileGrid(values:[("Ground speed",SkyFormat.knots(a.speed)),("IAS",SkyFormat.knots(n("ias"))),("TAS",SkyFormat.knots(n("tas"))),("Mach",n("mach").map{String(format:"%.3f",$0)}),("Baro rate",SkyFormat.rate(n("baro_rate"))),("Geom. rate",SkyFormat.rate(n("geom_rate")))])
-                        }
-                        SkyDetailSection(title:"Autopilot / FMS",open:false){
-                            SkyTileGrid(values:[("Selected alt. (MCP)",SkyFormat.feet(n("nav_altitude_mcp"))),("Selected alt. (FMS)",SkyFormat.feet(n("nav_altitude_fms"))),("Selected heading",SkyFormat.deg(n("nav_heading"))),("QNH",SkyFormat.decimal(n("nav_qnh")," hPa")),("Modes",(a.raw["nav_modes"] as? [String]).flatMap{$0.isEmpty ? nil:$0.joined(separator:", ")}),("True heading",SkyFormat.deg(n("true_heading"))),("Mag. heading",SkyFormat.deg(n("mag_heading"))),("Track rate",SkyFormat.decimal(n("track_rate"),"°/s")),("Roll",SkyFormat.decimal(n("roll"),"°"))])
-                        }
-                        SkyDetailSection(title:"Wind & air",open:false){
-                            SkyTileGrid(values:[("Wind",n("wd").flatMap{wd in n("ws").map{String(format:"%.0f° / %.0f kt",wd,$0)}}),("Outside air temp.",n("oat").map{String(format:"%.0f °C",$0)}),("Total air temp.",n("tat").map{String(format:"%.0f °C",$0)})])
-                        }
-                        SkyDetailSection(title:"Signal",open:false){
-                            SkyTileGrid(values:[("Source",SkyFormat.source(s("type"))),("RSSI",SkyFormat.decimal(n("rssi")," dBFS")),("Messages",n("messages").map{String(format:"%.0f",$0)}),("Last seen",SkyFormat.decimal(n("seen")," s ago")),("ADS-B version",n("version").map{String(format:"%.0f",$0)}),("NACp / NIC / SIL",["nac_p","nic","sil"].compactMap{k in n(k).map{String(format:"%.0f",$0)}}.isEmpty ? nil:["nac_p","nic","sil"].map{k in n(k).map{String(format:"%.0f",$0)} ?? "–"}.joined(separator:" / "))])
-                        }
-                        SkyDetailSection(title:"All ADS-B fields",open:false){
-                            SkyTileGrid(values:a.raw.keys.sorted().map{($0,String(describing:a.raw[$0] ?? "–"))})
-                        }
-                    }.padding(.horizontal,12).padding(.bottom,16)
+                    }.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    navBar
                 }
             }
-        }.frame(maxWidth:.infinity).frame(maxHeight:expanded ? .infinity:nil,alignment:.top)
-            .foregroundStyle(SkyColors.text)
-            .background(SkyColors.bg,in:UnevenRoundedRectangle(topLeadingRadius:expanded ? 0:24,topTrailingRadius:expanded ? 0:24))
-            .background(alignment:.bottom){SkyColors.bg.frame(height:1).ignoresSafeArea(edges:.bottom)}
-            .shadow(color:.black.opacity(0.28),radius:10,y:-3)
-    }
-    private func action(_ title:String,_ icon:String,_ fn:@escaping()->Void)->some View {
-        Button(action:fn){Label(title,systemImage:icon).font(.system(size:14,weight:.medium)).frame(maxWidth:.infinity).padding(.vertical,12).background(SkyColors.selected,in:Capsule()).foregroundStyle(SkyColors.text)}.buttonStyle(.plain)
-    }
-}
-struct SkyMapButton:View {
-    let icon:String
-    let label:String
-    let action:()->Void
-    var body:some View{Button(action:action){Image(systemName:icon).font(.system(size:22)).foregroundStyle(SkyColors.text).frame(width:44,height:44).background(SkyColors.card.opacity(0.92),in:Circle()).overlay(Circle().stroke(SkyColors.border.opacity(0.5),lineWidth:1))}.buttonStyle(.plain).accessibilityLabel(label)}
-}
-struct SkyAircraftMarker:View {
-    let aircraft:Aircraft
-    let scale:Double
-    let matched:Bool
-    let selected:Bool
-    let label:String
-    let tap:()->Void
-    let hold:()->Void
-    private var color:Color{matched ? SkyColors.altitude(aircraft.altitude,aircraft.ground):Color(hex:0x8A909C)}
-    var body:some View{
-        let size=CGFloat(28*scale*(AircraftIcons.scales[aircraft.icon] ?? 1))
-        Image("ac_"+aircraft.icon).renderingMode(.template).resizable().scaledToFit().frame(width:size,height:size)
-            .foregroundStyle(color).shadow(color:selected ? color:.black,radius:selected ? 4:0.6)
-            .shadow(color:.black,radius:0.6).rotationEffect(.degrees(aircraft.heading))
-            .opacity(matched ? 1:0.45)
-            .overlay(alignment:.trailing){
-                if matched && !label.isEmpty{
-                    Text(label).font(.system(size:11)).foregroundStyle(Color(hex:0xF0F0F0)).multilineTextAlignment(.leading).fixedSize()
-                        .shadow(color:.black,radius:1,x:1,y:1).shadow(color:.black,radius:1,x:-1,y:-1)
-                        .alignmentGuide(.trailing){$0[.leading]-4}
-                        .allowsHitTesting(false)
-                }
-            }.contentShape(Rectangle()).onTapGesture(perform:tap).onLongPressGesture(perform:hold)
-            .accessibilityLabel(aircraft.title+" "+aircraft.altitudeText)
+        }.background(SkyColors.bg.ignoresSafeArea())
+         .onAppear {UIApplication.shared.isIdleTimerDisabled=keepScreenOn}
+         .onChange(of:keepScreenOn){_,value in UIApplication.shared.isIdleTimerDisabled=value}
     }
 }
 
-struct SkyFilterChip:View{
+struct ScreenHeader: View {
     let title:String
-    let selected:Bool
-    let action:()->Void
-    var body:some View{
-        Button(action:action){HStack(spacing:5){if selected{Image(systemName:"checkmark").font(.system(size:14))};Text(title).font(.system(size:14,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)}.padding(.horizontal,10).frame(height:32).foregroundStyle(SkyColors.text).background(selected ? SkyColors.selected:.clear,in:RoundedRectangle(cornerRadius:8)).overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? Color.clear:SkyColors.dim.opacity(0.65),lineWidth:1))}.buttonStyle(.plain)
-    }
+    var body:some View {Text(title).font(.title2.bold()).frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,16).padding(.vertical,10)}
 }
-struct SkyAltitudeBand:View{
-    @Binding var low:Double
-    @Binding var high:Double
-    var body:some View{
-        GeometryReader{g in
-            let w=max(1,g.size.width-28)
-            let l=w*CGFloat(low/45000)+14,h=w*CGFloat(high/45000)+14
-            ZStack(alignment:.leading){
-                Capsule().fill(SkyColors.selected).frame(height:4).padding(.horizontal,14)
-                Capsule().fill(SkyColors.accent).frame(width:max(1,h-l),height:4).offset(x:l)
-                Circle().fill(SkyColors.accent).frame(width:20,height:20).position(x:l,y:18)
-                Circle().fill(SkyColors.accent).frame(width:20,height:20).position(x:h,y:18)
-            }.frame(height:36).contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged{v in
-                let value=Double((max(0,min(1,(v.location.x-14)/w))*45).rounded()*1000)
-                let initial=Double((max(0,min(1,(v.startLocation.x-14)/w))*45).rounded()*1000)
-                if abs(initial-low)<=abs(initial-high){low=min(high,value)}else{high=max(low,value)}
-            })
-        }.frame(height:36).accessibilityLabel("Altitude range")
-        HStack{
-            Button("Lower −"){low=max(0,low-1000)};Button("Lower +"){low=min(high,low+1000)};Spacer()
-            Button("Upper −"){high=max(low,high-1000)};Button("Upper +"){high=min(45000,high+1000)}
-        }.font(.caption2)
+struct ErrorCard: View {
+    let message:String
+    var body:some View {Label(message,systemImage:"exclamationmark.circle").font(.subheadline).foregroundStyle(SkyColors.dim).skyCard()}
+}
+struct SettingsView: View {
+    @Binding var analytics:String
+    @Binding var receiver:String
+    var openPage:(DashboardPage)->Void
+    @AppStorage("keepScreenOn") private var keepScreenOn=false
+    @State private var a=""
+    @State private var r=""
+    @State private var status=""
+    @State private var checking=false
+    @FocusState private var editingServer:Bool
+    var body:some View {
+        VStack(spacing:0) {
+            ScreenHeader(title:"Settings")
+            ScrollView {
+                VStack(alignment:.leading,spacing:12) {
+                    VStack(alignment:.leading,spacing:12) {
+                        Text("Local servers").font(.headline)
+                        Text("Airspace Analytics").foregroundStyle(SkyColors.dim).font(.caption)
+                        TextField("http://192.168.x.x:8088",text:$a).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).focused($editingServer)
+                        Divider()
+                        Text("tar1090").foregroundStyle(SkyColors.dim).font(.caption)
+                        TextField("http://192.168.x.x:1090",text:$r).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                        Button("Save and test") {
+                            editingServer=false
+                            do {
+                                _=try LANAddress.url(a,path:"/api/health");_=try LANAddress.url(r,path:"/data/receiver.json")
+                                analytics=a.trimmingCharacters(in:.whitespacesAndNewlines);receiver=r.trimmingCharacters(in:.whitespacesAndNewlines)
+                                checking=true;status=""
+                                Task {
+                                    defer {checking=false}
+                                    do {
+                                        _=try await LocalAPI.shared.json(analytics,"/api/health")
+                                        _=try await LocalAPI.shared.json(receiver,"/data/receiver.json")
+                                        status="Both local servers responded."
+                                    } catch {status=error.localizedDescription}
+                                }
+                            } catch {status=error.localizedDescription}
+                        }.buttonStyle(.borderedProminent).disabled(checking)
+                        if checking {ProgressView()}
+                        if !status.isEmpty {Text(status).font(.caption)}
+                    }.skyCard()
+                    ForEach([DashboardPage.home,.live,.flights,.settings,.database],id:\.self){page in
+                        Button {openPage(page)} label:{HStack{Label(page.title,systemImage:page.icon);Spacer();Image(systemName:"chevron.right").foregroundStyle(SkyColors.dim)}.skyCard()}.buttonStyle(.plain)
+                    }
+                    Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()
+                    Text("Local connection · v0.2 integration preview").font(.caption).foregroundStyle(SkyColors.dim)
+                }.padding(16)
+            }
+        }.onAppear {a=analytics;r=receiver}
     }
 }
