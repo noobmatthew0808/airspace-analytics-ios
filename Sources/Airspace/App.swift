@@ -52,7 +52,7 @@ struct RootView: View {
     }
     var body:some View {
         ZStack(alignment:.bottom){
-            RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,showFilters:$filterOpen,isActive:tab == .map,onHistory:{hex in historyQuery=hex;tab = .history})
+            RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,isActive:tab == .map,onHistory:{hex in historyQuery=hex;tab = .history},showFilters:$filterOpen)
                 .opacity(tab == .map ? 1:0).allowsHitTesting(tab == .map).accessibilityHidden(tab != .map)
             if tab != .map {
                 ZStack(alignment:.bottom){
