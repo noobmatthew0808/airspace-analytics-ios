@@ -87,10 +87,7 @@ struct RadarView: View {
     }
     private var active:Aircraft? {positioned.first{$0.id==selected}}
     private func coord(_ a:Aircraft)->CLLocationCoordinate2D? {guard let lat=a.lat,let lon=a.lon else{return nil};return .init(latitude:lat,longitude:lon)}
-    var body:some View {
-        ZStack(alignment:.top) {
-            MapReader { proxy in
-            Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
+    @MapContentBuilder private var receiverContent:some MapContent {
                 if let receiver {
                     Annotation("",coordinate:receiver,anchor:.center){Circle().fill(.white).frame(width:10,height:10).overlay(Circle().stroke(.black.opacity(0.7),lineWidth:1.5)).accessibilityLabel("Receiver")}
                     if showReceiverRings {
@@ -100,6 +97,8 @@ struct RadarView: View {
                         }
                     }
                 }
+    }
+    @MapContentBuilder private var trailContent:some MapContent {
                 ForEach(visible.filter{$0.id != selected && matches($0)}) {a in
                     if trailSeconds>0,let points=liveTrails[a.id]{
                         ForEach(SkyTrailRun.runs(points)){run in
@@ -107,10 +106,14 @@ struct RadarView: View {
                         }
                     }
                 }
+    }
+    @MapContentBuilder private var selectedContent:some MapContent {
                 if headingCoords.count>1,let a=active,!a.ground {MapPolyline(coordinates:headingCoords).stroke(SkyColors.altitude(a.altitude,a.ground).opacity(0.85),style:StrokeStyle(lineWidth:2.5,lineCap:.round))}
                 ForEach(SkyTrailRun.runs(leg)){run in
                     MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
                 }
+    }
+    @MapContentBuilder private var markerContent:some MapContent {
                 ForEach(visible) { a in
                     if let c=coord(a) {
                         Annotation("",coordinate:c,anchor:.center) {
@@ -118,16 +121,30 @@ struct RadarView: View {
                         }
                     }
                 }
+    }
+    private var mapSurface:some View {
+        MapReader { proxy in
+            Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
+                receiverContent
+                trailContent
+                selectedContent
+                markerContent
             }.mapStyle(style)
              .onMapCameraChange(frequency:.continuous){context in cameraRegion=context.region;cameraHeading=context.camera.heading}
-             .onMapCameraChange(frequency:.onEnd){context in
-                if camera.positionedByUser,following,let a=active,let c=coord(a),let p=proxy.convert(c,to:.local),let m=proxy.convert(context.region.center,to:.local),hypot(p.x-m.x,p.y-m.y)>48{following=false}
-             }
-             .simultaneousGesture(SpatialTapGesture().onEnded{value in
-                let closest=visible.compactMap{a -> (Aircraft,CGFloat)? in guard let c=coord(a),let p=proxy.convert(c,to:.local) else{return nil};return (a,hypot(p.x-value.location.x,p.y-value.location.y))}.min{$0.1<$1.1}
-                if let hit=closest,hit.1<22{if selected != hit.0.id{select(hit.0,false)}}else{dismissAircraft()}
-             })
+             .onMapCameraChange(frequency:.onEnd){context in cameraEnded(context,proxy:proxy)}
+             .simultaneousGesture(SpatialTapGesture().onEnded{value in mapTapped(value.location,proxy:proxy)})
             }.ignoresSafeArea(edges:[.top,.bottom])
+    }
+    private func cameraEnded(_ context:MapCameraUpdateContext,proxy:MapProxy){
+        guard camera.positionedByUser,following,let a=active,let c=coord(a),let p=proxy.convert(c,to:.local),let m=proxy.convert(context.region.center,to:.local) else{return}
+        if hypot(p.x-m.x,p.y-m.y)>48{following=false}
+    }
+    private func mapTapped(_ point:CGPoint,proxy:MapProxy){
+        var closest:Aircraft?;var distance:CGFloat=22
+        for a in visible {guard let c=coord(a),let p=proxy.convert(c,to:.local)else{continue};let d=hypot(p.x-point.x,p.y-point.y);if d<distance{distance=d;closest=a}}
+        if let hit=closest{if selected != hit.id{select(hit,false)}}else{dismissAircraft()}
+    }
+    private var mapChrome:some View {
             VStack(spacing:8) {
                 ZStack(alignment:.topTrailing){
                     VStack(spacing:8) {
@@ -144,16 +161,19 @@ struct RadarView: View {
                 Spacer()
                 navigationBar.accessibilityHidden(active != nil)
             }
+    }
+    @ViewBuilder private var aircraftOverlay:some View {
             if let a=active {
                 VStack(spacing:0){
                     SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
                 }.transition(.move(edge:.bottom)).zIndex(3)
             }
-        }.animation(.spring(response:0.32,dampingFraction:0.9),value:selected)
-         .onChange(of:filterRequest){_,_ in showFilters=true}
-         .onChange(of:filter){_,value in filterIndicator=value.active || !advancedMatchers.isEmpty;if let bytes=try? JSONEncoder().encode(value){quickFilterData=bytes}}
-         .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .sheet(isPresented:$showFilters) {
+    }
+    private var mapScene:some View {
+        ZStack(alignment:.top){mapSurface;mapChrome;aircraftOverlay}
+            .animation(.spring(response:0.32,dampingFraction:0.9),value:selected)
+    }
+    private var filterSheet:some View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12){
                     HStack{Text("Filters").font(.system(size:22,weight:.medium));Spacer();Button("Clear all"){filter=MapFilter();for i in advanced.indices{advanced[i].enabled=false};updateAdvanced()}.font(.system(size:14,weight:.medium))}
@@ -208,10 +228,8 @@ struct RadarView: View {
                     }
                 }.padding(.horizontal,20).padding(.top,18).padding(.bottom,24)
             }.presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(SkyColors.bg)
-        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
-         .onAppear{filter=(try? JSONDecoder().decode(MapFilter.self,from:quickFilterData)) ?? MapFilter();advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced();filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
-         .sheet(isPresented:$showLayers) {
+    }
+    private var layersSheet:some View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12){
                     Text("Map layers").font(.system(size:22,weight:.medium))
@@ -244,6 +262,17 @@ struct RadarView: View {
                     }
                 }.padding(.horizontal,20).padding(.top,16).padding(.bottom,24)
             }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationBackground(SkyColors.bg)
+    }
+    var body:some View {
+        mapScene
+         .onChange(of:filterRequest){_,_ in showFilters=true}
+         .onChange(of:filter){_,value in filterIndicator=value.active || !advancedMatchers.isEmpty;if let bytes=try? JSONEncoder().encode(value){quickFilterData=bytes}}
+         .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
+         .sheet(isPresented:$showFilters) { filterSheet
+        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
+         .onAppear{filter=(try? JSONDecoder().decode(MapFilter.self,from:quickFilterData)) ?? MapFilter();advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced();filterIndicator=filter.active || !advancedMatchers.isEmpty}
+         .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
+         .sheet(isPresented:$showLayers) { layersSheet
         }.sheet(isPresented:$showAlertPage) {if let a=alertAircraft {AircraftAlertEditor(base:analytics,aircraft:a)}}
          .sheet(isPresented:$showPast) {HistoryView(base:analytics,receiver:base,initialQuery:active?.id ?? "")}
          .task(id:selected ?? "") {metadata=[:];photo=nil;photoRequested=true;if let a=active,a.validHex,!fixture {async let m:Void=fetchMetadata(a);async let p:Void=fetchPhoto(a);_=await(m,p)}}
