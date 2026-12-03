@@ -118,6 +118,12 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(result["b"],"B")
         XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:40,predicted:40),.collapsed)
     }
+    func testCompactMessageAge(){
+        XCTAssertEqual(SkyFormat.messageAge(0.4),"Last msg 0.4 s ago")
+        XCTAssertEqual(SkyFormat.messageAge(65),"Last msg 1m 5s ago")
+        XCTAssertEqual(SkyFormat.messageAge(nil),"Last msg —")
+        XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:80,predicted:100),.collapsed)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

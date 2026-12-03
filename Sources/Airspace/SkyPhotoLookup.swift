@@ -30,21 +30,27 @@ actor SkyPhotoLookup {
     private var unavailable:[String:Date]=[:]
     private let session:URLSession={
         let c=URLSessionConfiguration.ephemeral
-        c.timeoutIntervalForRequest=7;c.timeoutIntervalForResource=12;c.httpCookieStorage=nil
+        c.timeoutIntervalForRequest=7;c.timeoutIntervalForResource=12;c.httpCookieStorage=nil;c.httpMaximumConnectionsPerHost=2
         return URLSession(configuration:c)
     }()
-    func lookup(_ hex:String) async ->SkyPhotoInfo? {
+    func lookup(_ hex:String,registration:String?=nil) async ->SkyPhotoInfo? {
         guard hex.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil else{return nil}
         if let info=cached[hex]{return info}
-        if let time=unavailable[hex],Date().timeIntervalSince(time)<300{return nil}
-        guard let url=URL(string:"https://api.planespotters.net/pub/photos/hex/"+hex) else{return nil}
+        if let time=unavailable[hex],Date().timeIntervalSince(time)<60{return nil}
+        let reg=registration?.uppercased().trimmingCharacters(in:.whitespacesAndNewlines)
+        var paths=["hex/"+hex]
+        if let reg,reg.range(of:"^[A-Z0-9-]{2,16}$",options:.regularExpression) != nil{paths.append("reg/"+reg)}
+        for path in paths {
+        guard !Task.isCancelled,let url=URL(string:"https://api.planespotters.net/pub/photos/"+path) else{return nil}
         do{
-            let (bytes,response)=try await session.data(from:url)
+            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.2 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
+            let (bytes,response)=try await session.data(for:request)
             guard !Task.isCancelled,(response as? HTTPURLResponse)?.statusCode==200,
-                  let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{return nil}
+                  let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{continue}
             if let info=SkyPhotoInfo.parse(json){if cached.count>=256{cached.removeAll()};cached[hex]=info;return info}
-            if unavailable.count>=256{unavailable.removeAll()};unavailable[hex]=Date()
-        }catch{}
+        }catch{if Task.isCancelled{return nil}}
+        }
+        if unavailable.count>=256{unavailable.removeAll()};unavailable[hex]=Date()
         return nil
     }
 }
@@ -56,7 +62,8 @@ final class SkyPhotoImages {
         c.timeoutIntervalForRequest=10;c.timeoutIntervalForResource=15;c.httpCookieStorage=nil
         return URLSession(configuration:c)
     }()
-    private init(){cache.countLimit=32;cache.totalCostLimit=32*1024*1024}
+    private init(){cache.countLimit=160;cache.totalCostLimit=48*1024*1024}
+    func cachedImage(_ url:URL)->UIImage?{cache.object(forKey:url as NSURL)}
     func image(_ url:URL) async ->UIImage? {
         if let image=cache.object(forKey:url as NSURL){return image}
         do{
@@ -72,20 +79,63 @@ final class SkyPhotoImages {
 }
 struct SkyPhotoView:View {
     let url:URL
+    var fallback:URL?=nil
     @State private var image:UIImage?
     @State private var failed=false
     var body:some View{
         GeometryReader{g in
             ZStack{
                 SkyColors.card
-                if let image{Image(uiImage:image).resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()}
+                if let image=image ?? SkyPhotoImages.shared.cachedImage(url){Image(uiImage:image).resizable().scaledToFill().frame(width:g.size.width,height:g.size.height).clipped()}
                 else if failed{Image(systemName:"photo").foregroundStyle(SkyColors.dim)}
                 else{ProgressView().controlSize(.small)}
             }
         }.task(id:url){
-            image=nil;failed=false
+            failed=false
+            if let cached=SkyPhotoImages.shared.cachedImage(url){image=cached;return}
+            if let fallback,let cached=SkyPhotoImages.shared.cachedImage(fallback){image=cached}
             let loaded=await SkyPhotoImages.shared.image(url)
-            if !Task.isCancelled{image=loaded;failed=loaded==nil}
+            guard !Task.isCancelled else{return}
+            if let loaded{image=loaded;return}
+            if image==nil,let fallback,fallback != url{image=await SkyPhotoImages.shared.image(fallback)}
+            if !Task.isCancelled{failed=image==nil}
         }
+    }
+}
+
+
+// A short-lived metadata and decoded-thumbnail cache for the current map session.
+// No downloaded photos are written to disk or added to the receiver database.
+actor SkyVisiblePhotoStore {
+    static let shared=SkyVisiblePhotoStore()
+    private struct Entry {let info:SkyPhotoInfo?;let expiry:Date}
+    private var entries:[String:Entry]=[:]
+    private var inFlight:[String:Task<SkyPhotoInfo?,Never>]=[:]
+    private func key(_ base:String,_ hex:String,_ external:Bool)->String {base+"|"+hex+"|"+String(external)}
+    func prepare(base:String,hex:String,registration:String?,external:Bool) async ->SkyPhotoInfo? {
+        let k=key(base,hex,external)
+        if let entry=entries[k],entry.expiry>Date(){return entry.info}
+        if let task=inFlight[k]{return await task.value}
+        let task=Task<SkyPhotoInfo?,Never>{
+            if !base.isEmpty,let j=try? await LocalAPI.shared.json(base,"/api/database/rows",["table":"photo_cache","q":hex,"limit":"10"]),
+                let rows=j["rows"] as? [[String:Any]],
+                let row=rows.first(where:{string($0["icao"])?.lowercased()==hex && SkyPhotoInfo.local($0) != nil}),
+                let info=SkyPhotoInfo.local(row){return info}
+            if external{return await SkyPhotoLookup.shared.lookup(hex,registration:registration)}
+            return nil
+        }
+        inFlight[k]=task
+        let result=await task.value
+        inFlight[k]=nil
+        if entries.count>=512 {entries=entries.filter{$0.value.expiry>Date()};if entries.count>=512{entries.removeAll(keepingCapacity:true)}}
+        entries[k]=Entry(info:result,expiry:Date().addingTimeInterval(result==nil ? 60:1800))
+        return result
+    }
+    func needsWarmup(base:String,hex:String,external:Bool)->Bool {
+        let k=key(base,hex,external)
+        if inFlight[k] != nil{return false}
+        guard let entry=entries[k],entry.expiry>Date() else{return true}
+        guard let info=entry.info,let url=URL(string:info.thumbnail) else{return false}
+        return SkyPhotoImages.shared.cachedImage(url)==nil
     }
 }

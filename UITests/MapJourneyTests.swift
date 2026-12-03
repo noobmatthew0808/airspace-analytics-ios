@@ -31,5 +31,11 @@ final class MapJourneyTests:XCTestCase{
         up.press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.28)))
         XCTAssertTrue(body.waitForExistence(timeout:10),"Drag must expand the panel")
         capture("04-aircraft-drag-expanded",app)
+        // A pull starting inside the scroll content at its top must collapse the panel.
+        body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.86)))
+        expectation(for:collapsed,evaluatedWith:body)
+        waitForExpectations(timeout:10)
+        XCTAssertTrue(header.exists)
+        capture("05-scroll-pull-collapsed",app)
     }
 }

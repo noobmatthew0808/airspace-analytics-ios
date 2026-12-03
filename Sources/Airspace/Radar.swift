@@ -14,7 +14,8 @@ struct RadarView: View {
     @State private var lastSnapshot:Double?
     @State private var backfillTask:Task<Void,Never>?
     @State private var enriched:[String:[String:Any]]=[:]
-    @State private var photoCache:[String:[String:Any]]=[:]
+    @State private var photoHex:String?
+    @AppStorage("prefetchVisibleAircraftPhotos") private var prefetchPhotos=true
     @AppStorage("allowExternalAircraftPhotos") private var allowExternalPhotos=true
     private var fixture:Bool {
         #if DEBUG
@@ -172,12 +173,12 @@ struct RadarView: View {
     @ViewBuilder private var aircraftOverlay:some View {
             if let a=active {
                 VStack(spacing:0){
-                    SkyAircraftPanel(a:a,metadata:metadata,photo:photo,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
-                }.transition(.move(edge:.bottom)).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
+                    SkyAircraftPanel(a:a,metadata:metadata,photo:photoHex==a.id ? photo:nil,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
+                }.transition(.identity).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
             }
     }
     private var mapScene:some View {
-        ZStack(alignment:.top){mapSurface;mapChrome;aircraftOverlay.animation(.spring(response:0.28,dampingFraction:0.9),value:selected)}
+        ZStack(alignment:.top){mapSurface;mapChrome;aircraftOverlay}
     }
     private var filterSheet:some View {
             ScrollView {
@@ -225,6 +226,7 @@ struct RadarView: View {
                         Toggle("Receiver range rings",isOn:$showReceiverRings)
                         Toggle("Aircraft labels",isOn:$labels)
                         Toggle("Online aircraft photo fallback",isOn:$allowExternalPhotos)
+                        Toggle("Preload visible aircraft photos",isOn:$prefetchPhotos)
                         Text("Icon size: \(Int(iconScale*100))%")
                         Slider(value:$iconScale,in:0.5...1.5,step:0.1)
                     }
@@ -303,8 +305,8 @@ struct RadarView: View {
     private var routeID:String{[pollID,String(advancedMatchers.count),labelFields].joined(separator:"|")}
     private var traceID:String{[selected ?? "",String(isActive)].joined(separator:"|")}
     private func refreshSelection() async {
-        metadata=[:];photo=nil;photoRequested=true
         guard let a=active,a.validHex,!fixture else{return}
+        photoRequested=true
         async let metadataTask:Void=fetchMetadata(a)
         async let photoTask:Void=fetchPhoto(a)
         _=await(metadataTask,photoTask)
@@ -334,6 +336,7 @@ struct RadarView: View {
             .task(id:pollID){await runPoll()}
             .task(id:routeID){await runRoutes()}
             .task{await warningClock()}
+            .task(id:pollID+"|"+String(prefetchPhotos)+"|"+String(allowExternalPhotos)){await warmVisiblePhotos()}
     }
     var body:some View {
         pollingView
@@ -418,17 +421,36 @@ struct RadarView: View {
         }
     }
     private func fetchPhoto(_ a:Aircraft) async {
-        if let cached=photoCache[a.id]{photo=cached;return}
-        if let j=try? await LocalAPI.shared.json(analytics,"/api/database/rows",["table":"photo_cache","q":a.id,"limit":"10"]),
-           !Task.isCancelled,selected==a.id,
-           let cached=(j["rows"] as? [[String:Any]])?.first(where:{string($0["icao"])?.lowercased()==a.id && SkyPhotoInfo.local($0) != nil}),
-           let info=SkyPhotoInfo.local(cached) {
-            photoCache[a.id]=info.fields;photo=info.fields;return
-        }
-        guard allowExternalPhotos,!Task.isCancelled,selected==a.id else{return}
-        // Only the selected aircraft ICAO hex is sent; never a position or feed.
-        if let info=await SkyPhotoLookup.shared.lookup(a.id),!Task.isCancelled,selected==a.id{
-            photoCache[a.id]=info.fields;photo=info.fields
+        let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:a.registration,external:allowExternalPhotos)
+        guard !Task.isCancelled,selected==a.id else{return}
+        if let info {photoHex=a.id;photo=info.fields}
+    }
+    private func warmVisiblePhotos() async {
+        guard isActive,phase == .active,!fixture,prefetchPhotos else{return}
+        while !Task.isCancelled {
+            if let region=cameraRegion {
+                let candidates=visible.filter{a in
+                    guard a.validHex,let lat=a.lat,let lon=a.lon else{return false}
+                    let delta=abs(lon-region.center.longitude)
+                    return abs(lat-region.center.latitude)<=region.span.latitudeDelta*0.55 && min(delta,360-delta)<=region.span.longitudeDelta*0.55
+                }.sorted{a,b in
+                    if a.id==selected{return b.id != selected}
+                    if b.id==selected{return false}
+                    let da=abs((a.lat ?? 0)-region.center.latitude)+abs((a.lon ?? 0)-region.center.longitude)
+                    let db=abs((b.lat ?? 0)-region.center.latitude)+abs((b.lon ?? 0)-region.center.longitude)
+                    return da<db
+                }
+                // Re-evaluate the viewport before every request; never launch a burst on a zoom.
+                for a in candidates {
+                    if Task.isCancelled{return}
+                    if await SkyVisiblePhotoStore.shared.needsWarmup(base:analytics,hex:a.id,external:allowExternalPhotos) {
+                        if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:a.registration,external:allowExternalPhotos),
+                           !Task.isCancelled,let url=URL(string:info.thumbnail){_=await SkyPhotoImages.shared.image(url)}
+                        break
+                    }
+                }
+            }
+            do{try await Task.sleep(for:.seconds(2))}catch{return}
         }
     }
     private func fetchMetadata(_ a:Aircraft) async {
@@ -440,8 +462,8 @@ struct RadarView: View {
         if let details=try? await LocalAPI.shared.json(analytics,"/api/aircraft/"+a.id),!Task.isCancelled,selected==a.id,let historic=details["aircraft"] as? [String:Any]{for (k,v) in historic where string(metadata[k])==nil{metadata[k]=v}}
         enriched[a.id]=metadata
     }
-    private func dismissAircraft(){withAnimation(.spring(response:0.32,dampingFraction:0.9)){selected=nil;expanded=false;following=false;trace=[]}}
-    private func select(_ a:Aircraft,_ follow:Bool) {if selected != a.id{expanded=false;trace=liveTrails[a.id] ?? []};selected=a.id;following=follow;if follow,let c=coord(a){followPosition(c)}}
+    private func dismissAircraft(){selected=nil;expanded=false;following=false;trace=[];photo=nil;photoHex=nil;metadata=[:]}
+    private func select(_ a:Aircraft,_ follow:Bool) {if selected != a.id{expanded=false;trace=liveTrails[a.id] ?? [];photo=nil;photoHex=nil;metadata=enriched[a.id] ?? [:]};selected=a.id;following=follow;if follow,let c=coord(a){followPosition(c)}}
     private func followPosition(_ c:CLLocationCoordinate2D){if let r=cameraRegion{withAnimation(.linear(duration:0.9)){camera = .region(MKCoordinateRegion(center:c,span:r.span))}}else{recenter(c)}}
     private func recenter(_ c:CLLocationCoordinate2D) {camera = .region(MKCoordinateRegion(center:c,latitudinalMeters:120000,longitudinalMeters:120000))}
     private func poll() async {
