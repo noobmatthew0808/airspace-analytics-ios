@@ -1,0 +1,3 @@
+# 0.3.8 profile and scroll polish
+
+User screenshots show G-EZAJ missing local history and G-TTNC with sessions; old detail endpoint combines identity, raw observations and daily sessions. New optional local endpoints isolate queries and retain partial identity, with older-server fallback. Date-based age only; year-only approximate; no receiver-first-seen proxy. Optional local metadata CSV documented in backend. RSSI centered under photo, larger minimum expanded header and bottom margin, gradual 12-step image shrink, scroll footer reserve lets final disclosure close without viewport clamping. Existing map selection and swipe bridge untouched. Simulator and device verification required.

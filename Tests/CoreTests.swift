@@ -167,6 +167,17 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(SkyCountry.flag("400001"),"🇬🇧")
         XCTAssertNil(SkyCountry.flag("nothex"))
     }
+    func testAirframeAgeAndScrollSizing(){
+        let f=ISO8601DateFormatter()
+        let now=f.date(from:"2026-12-03T00:00:00Z")!
+        XCTAssertEqual(SkyAirframeAge.display(["first_flight_date":"2006-11-01"],now:now),"20 years")
+        XCTAssertEqual(SkyAirframeAge.display(["first_flight_date":"2026-09-01"],now:now),"3 months")
+        XCTAssertEqual(SkyAirframeAge.display(["built":"2006"],now:now),"~20 years")
+        XCTAssertNil(SkyAirframeAge.display(["first_seen_at":100],now:now))
+        XCTAssertEqual(SkyPanelSizing.scrollStep(144),12)
+        XCTAssertGreaterThan(SkyPanelSizing.scrolledPhotoWidth(screen:393,step:0),SkyPanelSizing.scrolledPhotoWidth(screen:393,step:6))
+        XCTAssertGreaterThan(SkyPanelSizing.scrolledPhotoWidth(screen:393,step:6),SkyPanelSizing.scrolledPhotoWidth(screen:393,step:12))
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

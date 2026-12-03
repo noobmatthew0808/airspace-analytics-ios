@@ -336,7 +336,8 @@ struct RadarView: View {
         photoRequested=true
         async let metadataTask:Void=fetchMetadata(a)
         async let photoTask:Void=fetchPhoto(a)
-        _=await(metadataTask,photoTask)
+        async let identityTask:Void=fetchAirframeIdentity(a)
+        _=await(metadataTask,photoTask,identityTask)
         if photoHex != a.id,!Task.isCancelled,selected==a.id,let reg=string(metadata["registration"]),reg != a.registration {
             if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:reg,external:allowExternalPhotos),!Task.isCancelled,selected==a.id{photoHex=a.id;photo=info.fields;preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info)}
         }
@@ -549,6 +550,20 @@ struct RadarView: View {
             }
             do{try await Task.sleep(for:.seconds(2))}catch{return}
         }
+    }
+    private func fetchAirframeIdentity(_ a:Aircraft) async {
+        guard !analytics.isEmpty else{return}
+        let query=["hex":a.id,"registration":a.registration ?? string(metadata["registration"]) ?? ""]
+        guard let result=try? await LocalAPI.shared.json(analytics,"/api/aircraft/identity",query),
+              !Task.isCancelled,selected==a.id,let identity=result["aircraft"] as? [String:Any] else{return}
+        var next=enriched[a.id] ?? [:]
+        for (key,value) in identity where key != "route" && !(value is NSNull) {
+            if string(next[key])==nil{next[key]=value}
+        }
+        enriched[a.id]=next
+        var current=metadata
+        for (key,value) in next where key != "route" && string(current[key])==nil{current[key]=value}
+        if !NSDictionary(dictionary:current).isEqual(NSDictionary(dictionary:metadata)){metadata=current}
     }
     private func fetchMetadata(_ a:Aircraft) async {
         guard !analytics.isEmpty else{return}
