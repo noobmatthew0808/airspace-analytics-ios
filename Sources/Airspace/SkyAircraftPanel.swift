@@ -84,6 +84,8 @@ struct SkyDetailSection<Content:View>:View {
     let title:String
     @State private var open:Bool
     @State private var mounted:Bool
+    @State private var measuredHeight:CGFloat=0
+    @Environment(\.skyDisclosureAnchor) private var disclosureAnchor
     let content:()->Content
     init(title:String,open:Bool,@ViewBuilder content:@escaping()->Content){
         self.title=title;_open=State(initialValue:open);_mounted=State(initialValue:open);self.content=content
@@ -96,14 +98,16 @@ struct SkyDetailSection<Content:View>:View {
             }.buttonStyle(.plain).accessibilityIdentifier("section-"+title)
             SkyRevealLayout(fraction:open ? 1:0){
                 if mounted{content().transition(.identity)}
-            }.clipped().accessibilityHidden(!open).allowsHitTesting(open)
+            }.clipped().onGeometryChange(for:CGFloat.self){$0.size.height} action:{height in if open{measuredHeight=height}}.accessibilityHidden(!open).allowsHitTesting(open)
         }
     }
     private func toggle(){
         let next = !open
+        disclosureAnchor?.begin(closingHeight:next ? 0:measuredHeight)
         if next{mounted=true}
         withAnimation(.easeInOut(duration:0.20),completionCriteria:.logicallyComplete){open=next} completion:{
             if !open{mounted=false}
+            disclosureAnchor?.end()
         }
     }
 }
@@ -126,6 +130,7 @@ struct SkyAircraftPanel:View {
     @State private var scrollSnapshot:SkyPanelSnapshot?
     @State private var detailsMounted=false
     @State private var headerScrollStep=0
+    @State private var disclosureAnchor=SkyDisclosureAnchor()
     @State private var showRegistration=false
     private var panelAnimation:Animation {.spring(response:0.30,dampingFraction:0.93)}
     private var bottomInset:CGFloat {
@@ -243,7 +248,7 @@ struct SkyAircraftPanel:View {
         if #available(iOS 18.0,*) {
             scrollContent.defaultScrollAnchor(.top,for:.sizeChanges)
                 .onScrollGeometryChange(for:Int.self){geo in SkyPanelSizing.scrollStep(geo.contentOffset.y+geo.contentInsets.top)} action:{_,step in
-                    guard expanded,dragY==0,step != headerScrollStep else{return}
+                    guard expanded,dragY==0,!disclosureAnchor.isAnimating,step != headerScrollStep else{return}
                     withAnimation(.easeOut(duration:0.14)){headerScrollStep=step}
                 }
         }else{scrollContent}
@@ -277,7 +282,8 @@ struct SkyAircraftPanel:View {
                             SkyTileGrid(values:displayed.raw.keys.sorted().map{($0,String(describing:displayed.raw[$0] ?? "–"))})
                         }
             }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
-             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
+             .environment(\.skyDisclosureAnchor,disclosureAnchor)
+             .background(SkyScrollPullBridge(enabled:expanded,disclosureAnchor:disclosureAnchor,onActivity:{busy in setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
         }
     }
     private func setScrolling(_ busy:Bool){

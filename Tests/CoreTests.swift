@@ -189,6 +189,11 @@ final class CoreTests:XCTestCase {
         let items=(1...3).map{i -> [String:Any] in ["thumbnail":["src":"https://example.com/\(i).jpg"],"link":"https://example.com/photo/\(i)","photographer":"Test"]}
         XCTAssertEqual(SkyPhotoInfo.parseGallery(["photos":items]).count,3)
     }
+    func testDisclosureInsetOnlyWhenNeeded(){
+        XCTAssertEqual(SkyDisclosureAnchor.requiredInset(offset:300,contentHeight:1000,viewport:600,top:0,bottom:0),0)
+        XCTAssertEqual(SkyDisclosureAnchor.requiredInset(offset:300,contentHeight:700,viewport:600,top:0,bottom:0),200)
+        XCTAssertEqual(SkyDisclosureAnchor.requiredInset(offset:100,contentHeight:700,viewport:600,top:0,bottom:0),0)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

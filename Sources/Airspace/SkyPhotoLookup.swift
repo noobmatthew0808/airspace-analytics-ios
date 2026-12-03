@@ -8,6 +8,7 @@ struct SkyPhotoInfo:Sendable {
     let large:String
     let link:String
     let photographer:String
+    var source:String="planespotters.net"
     var fields:[String:Any]{["thumbnail_url":thumbnail,"large_url":large,"photo_link":link,"photographer":photographer]}
     static func https(_ s:Any?)->String?{
         guard let text=string(s),let u=URL(string:text),u.scheme=="https",u.host != nil,u.user==nil,u.password==nil else{return nil}
@@ -31,6 +32,8 @@ actor SkyPhotoLookup {
     static let shared=SkyPhotoLookup()
     private var cached:[String:SkyPhotoInfo]=[:]
     private var galleries:[String:[SkyPhotoInfo]]=[:]
+    private var additional:[String:[SkyPhotoInfo]]=[:]
+    private var additionalChecked:[String:Date]=[:]
     private var unavailable:[String:Date]=[:]
     private let session:URLSession={
         let c=URLSessionConfiguration.ephemeral
@@ -38,9 +41,54 @@ actor SkyPhotoLookup {
         return URLSession(configuration:c)
     }()
     func gallery(_ hex:String,registration:String?=nil) async ->[SkyPhotoInfo] {
-        if let items=galleries[hex]{return items}
+        let hex=hex.lowercased()
         _=await lookup(hex,registration:registration)
-        return galleries[hex] ?? []
+        var items=galleries[hex] ?? []
+        let reg=registration?.uppercased().trimmingCharacters(in:.whitespacesAndNewlines) ?? ""
+        if items.count<3,reg.range(of:"^[A-Z0-9-]{2,16}$",options:.regularExpression) != nil {
+            // Planespotters normally supplies only the latest picture.
+            // Commons exact registration category can provide additional licensed images.
+            if Date().timeIntervalSince(additionalChecked[reg] ?? .distantPast)>600 {
+                let photos=await commons(reg)
+                if !Task.isCancelled{
+                    if additional.count>=128{additional.removeAll();additionalChecked.removeAll()}
+                    additional[reg]=photos;additionalChecked[reg]=Date()
+                }
+            }
+            items += additional[reg] ?? []
+        }
+        var seen=Set<String>()
+        return Array(items.filter{seen.insert($0.link).inserted}.prefix(3))
+    }
+    private func commons(_ reg:String) async ->[SkyPhotoInfo] {
+        var c=URLComponents(string:"https://commons.wikimedia.org/w/api.php")!
+        c.queryItems=["action":"query","format":"json","generator":"categorymembers","gcmtitle":"Category:"+reg+" (aircraft)","gcmtype":"file","gcmlimit":"12","prop":"imageinfo","iiprop":"url|mime|extmetadata","iiurlwidth":"1000","iiextmetadatafilter":"Artist|LicenseShortName|AttributionRequired|Restrictions"].map{URLQueryItem(name:$0.key,value:$0.value)}
+        guard let url=c.url else{return []}
+        do{
+            var request=URLRequest(url:url)
+            request.setValue("AirspaceAnalytics/0.3.11 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
+            let (data,response)=try await session.data(for:request)
+            guard (response as? HTTPURLResponse)?.statusCode==200,
+                  let json=try JSONSerialization.jsonObject(with:data) as? [String:Any],
+                  let query=json["query"] as? [String:Any],let pages=query["pages"] as? [String:[String:Any]] else{return []}
+            return pages.values.sorted{(string($0["title"]) ?? "")<(string($1["title"]) ?? "")}.compactMap{page in
+                // Require the exact registration in the filename as well as the category.
+                guard let title=string(page["title"]),title.uppercased().contains(reg),
+                      let info=(page["imageinfo"] as? [[String:Any]])?.first,
+                      ["image/jpeg","image/png"].contains(string(info["mime"]) ?? ""),
+                      let thumb=SkyPhotoInfo.https(info["thumburl"]),
+                      let link=SkyPhotoInfo.https(info["descriptionurl"]),
+                      let meta=info["extmetadata"] as? [String:[String:Any]],
+                      let license=string(meta["LicenseShortName"]?["value"]),
+                      ["CC BY 2.0","CC BY 2.5","CC BY 3.0","CC BY 4.0","CC BY-SA 2.0","CC BY-SA 2.5","CC BY-SA 3.0","CC BY-SA 4.0"].contains(license),
+                      string(meta["Restrictions"]?["value"])==nil,
+                      let artist=string(meta["Artist"]?["value"]) else{return nil}
+                let credit=artist.replacingOccurrences(of:"<[^>]+>",with:"",options:.regularExpression).trimmingCharacters(in:.whitespacesAndNewlines)
+                guard !credit.isEmpty else{return nil}
+                return SkyPhotoInfo(thumbnail:thumb,large:thumb,link:link,photographer:credit+" · "+license,source:"Wikimedia Commons")
+            }.prefix(3).map{$0}
+        }catch{return []}
+
     }
     func lookup(_ hex:String,registration:String?=nil) async ->SkyPhotoInfo? {
         guard hex.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil else{return nil}

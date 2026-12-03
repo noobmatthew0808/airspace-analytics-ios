@@ -14,6 +14,8 @@ struct SkyRegistrationView:View {
     @State private var detail:[String:Any]=[:]
     @AppStorage("allowExternalAircraftPhotos") private var allowExternalPhotos=true
     @State private var gallery:[SkyPhotoInfo]=[]
+    @State private var photoIndex=0
+    @State private var galleryLoading=true
     @State private var replay:SkyReplayInterval?
     @State private var loading=true
     @State private var error:String?
@@ -29,17 +31,21 @@ struct SkyRegistrationView:View {
             ScrollView {
                 VStack(alignment:.leading,spacing:12){
                     if !gallery.isEmpty {
-                        TabView {
-                            ForEach(gallery,id:\.link){item in
+                        TabView(selection:$photoIndex){
+                            ForEach(gallery.indices,id:\.self){i in
+                                let item=gallery[i]
                                 if let url=URL(string:item.large),let thumb=URL(string:item.thumbnail),let link=URL(string:item.link){
                                     SkyPhotoView(url:url,fallback:thumb)
                                         .overlay(alignment:.bottomTrailing){
-                                            Link("© "+item.photographer+" · planespotters.net",destination:link).font(.caption2).foregroundStyle(.white).padding(6).background(.black.opacity(0.65)).padding(.bottom,gallery.count>1 ? 22:0)
-                                        }
+                                            Link("© "+item.photographer+" · "+item.source,destination:link).font(.caption2).foregroundStyle(.white).padding(6).background(.black.opacity(0.65)).padding(.bottom,gallery.count>1 ? 22:0)
+                                        }.tag(i)
                                 }
                             }
                         }.tabViewStyle(.page(indexDisplayMode:gallery.count>1 ? .always:.never)).frame(height:225).clipShape(RoundedRectangle(cornerRadius:14))
                     }
+                    if gallery.count>1 {
+                        HStack{Button{photoIndex=max(0,photoIndex-1)}label:{Image(systemName:"chevron.left")}.disabled(photoIndex==0);Spacer();Text("\(photoIndex+1) / \(gallery.count) · Swipe photos").font(.caption);Spacer();Button{photoIndex=min(gallery.count-1,photoIndex+1)}label:{Image(systemName:"chevron.right")}.disabled(photoIndex>=gallery.count-1)}.foregroundStyle(SkyColors.dim).padding(.horizontal,8)
+                    }else if galleryLoading{Text("Looking for more aircraft photos…").font(.caption).foregroundStyle(SkyColors.dim)}else if gallery.count==1{Text("Only one photo available").font(.caption).foregroundStyle(SkyColors.dim)}
                     SkyTileGrid(values:[
                         ("Aircraft",field(["desc","aircraft_type_desc","description","aircraft_type"]) ?? a.type),
                         ("Type code",a.type ?? field(["aircraft_type"])),
@@ -76,9 +82,10 @@ struct SkyRegistrationView:View {
                 .toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
         }.task{await load()}
          .task{await loadGallery()}
-         .sheet(item:$replay){interval in HistoryTrackView(receiver:receiver,hex:a.id,day:interval.start,analytics:analytics,interval:interval)}
+         .sheet(item:$replay){interval in HistoryTrackView(receiver:receiver,hex:a.id,day:interval.start,analytics:analytics,interval:interval,aircraft:a,route:route)}
     }
     private func loadGallery() async {
+        defer{galleryLoading=false}
         if let photo,let initial=SkyPhotoInfo.local(photo){gallery=[initial]}
         guard allowExternalPhotos else{return}
         let items=await SkyPhotoLookup.shared.gallery(a.id,registration:registration)

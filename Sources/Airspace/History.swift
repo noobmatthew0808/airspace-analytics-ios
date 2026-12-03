@@ -140,6 +140,12 @@ struct HistoryTrackView:View {
     let day:Date
     var analytics:String=""
     var interval:SkyReplayInterval?=nil
+    var aircraft:Aircraft?=nil
+    var route:String?=nil
+    @AppStorage("iconScale") private var iconScale=1.0
+    @AppStorage("mapStyle") private var mapStyle="Standard"
+    @AppStorage("skyMapLabelFields") private var labelFields="callsign,type,route,altitude,speed"
+    @State private var mapHeading=0.0
     @State private var points:[TracePoint]=[]
     @State private var error:String?
     @State private var camera:MapCameraPosition = .automatic
@@ -149,13 +155,18 @@ struct HistoryTrackView:View {
         NavigationStack{
             VStack(spacing:8){
                 if let error{ErrorCard(message:error).padding()}
-                Map(position:$camera,interactionModes:[.pan,.zoom]){
-                    ForEach(Array(points.indices.dropFirst()),id:\.self){i in
-                        let a=points[i-1],b=points[i]
-                        if !b.newLeg && b.time-a.time<=600{MapPolyline(coordinates:[coord(a),coord(b)]).stroke(SkyColors.altitude(a.altitude,a.ground),style:StrokeStyle(lineWidth:3,dash:b.time-a.time>60 ? [3,5]:[]))}
+                Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]){
+                    ForEach(SkyTrailRun.runs(points)){run in
+                        MapPolyline(coordinates:run.points.map(coord)).stroke(SkyColors.altitude(run.altitude,run.ground),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
                     }
-                    if !points.isEmpty{let p=points[min(points.count-1,Int(progress))];Annotation("Replay",coordinate:coord(p)){Image(systemName:"airplane").foregroundStyle(SkyColors.altitude(p.altitude,p.ground)).padding(8).background(SkyColors.card,in:Circle())}}
-                }.mapStyle(.standard(elevation:.flat,emphasis:.muted,pointsOfInterest:.excludingAll,showsTraffic:false))
+                    if !points.isEmpty,let marker=replayAircraft{
+                        let p=points[min(points.count-1,Int(progress))]
+                        Annotation("",coordinate:coord(p),anchor:.center){
+                            SkyAircraftMarker(aircraft:marker,scale:iconScale,mapHeading:mapHeading,matched:true,selected:true,label:replayLabel(marker),tap:{},hold:{})
+                        }
+                    }
+                }.mapStyle(replayStyle)
+                 .onMapCameraChange(frequency:.onEnd){context in mapHeading=context.camera.heading}
                 if !points.isEmpty{
                     let p=points[min(points.count-1,Int(progress))]
                     HStack{Button{playing.toggle()}label:{Image(systemName:playing ? "pause.fill":"play.fill")};Slider(value:$progress,in:0...Double(max(1,points.count-1)),step:1);Text(Date(timeIntervalSince1970:p.time).formatted(date:.omitted,time:.standard)).font(.caption.monospacedDigit())}.padding()
@@ -195,6 +206,34 @@ struct HistoryTrackView:View {
                 do{try await Task.sleep(for:.milliseconds(200))}catch{return};progress=min(Double(points.count-1),progress+1)
             }
         }
+    }
+    private var replayStyle:MapStyle {switch mapStyle {case "Satellite":return .imagery;case "Hybrid":return .hybrid;default:return .standard(elevation:.flat,emphasis:.muted,pointsOfInterest:.excludingAll,showsTraffic:false)}}
+    private var replayAircraft:Aircraft? {
+        guard !points.isEmpty else{return nil}
+        let i=min(points.count-1,max(0,Int(progress))),p=points[i]
+        var raw:[String:Any]=["hex":hex,"lat":p.lat,"lon":p.lon]
+        if let aircraft{raw["r"]=aircraft.registration;raw["t"]=aircraft.type;raw["category"]=aircraft.raw["category"];if interval?.live==true{raw["flight"]=aircraft.callsign}}
+        if p.ground{raw["alt_baro"]="ground"}else if let altitude=p.altitude{raw["alt_baro"]=altitude}
+        if points.count>1{
+            let j=i>0 ? i-1:i,k=i>0 ? i:i+1
+            let a=points[j],b=points[k]
+            if b.time>a.time,b.time-a.time<=60,!b.newLeg{
+                let r=Double.pi/180,lat1=a.lat*r,lat2=b.lat*r,dl=(b.lon-a.lon)*r
+                let y=sin(dl)*cos(lat2),x=cos(lat1)*sin(lat2)-sin(lat1)*cos(lat2)*cos(dl)
+                raw["track"]=(atan2(y,x)/r+360).truncatingRemainder(dividingBy:360)
+                raw["gs"]=CLLocation(latitude:a.lat,longitude:a.lon).distance(from:CLLocation(latitude:b.lat,longitude:b.lon))/1852*3600/(b.time-a.time)
+            }
+        }
+        return Aircraft(raw)
+    }
+    private func replayLabel(_ a:Aircraft)->String {
+        let f=Set(labelFields.split(separator:",").map(String.init));var identity:[String]=[],metrics:[String]=[]
+        if f.contains("callsign"){identity.append(a.title)}
+        if f.contains("registration"),let reg=a.registration,reg != a.title{identity.append(reg)}
+        if f.contains("type"),let type=a.type{identity.append(type)}
+        if f.contains("altitude"),let alt=SkyFormat.labelAltitude(a){metrics.append(alt)}
+        if f.contains("speed"),let speed=a.speed{metrics.append("\(Int(speed))kt")}
+        return [identity.joined(separator:" "),f.contains("route") && interval?.live==true ? route?.replacingOccurrences(of:" – ",with:"-") ?? "":"",metrics.joined(separator:" ")].filter{!$0.isEmpty}.joined(separator:"\n")
     }
     private func coord(_ p:TracePoint)->CLLocationCoordinate2D{.init(latitude:p.lat,longitude:p.lon)}
 }
