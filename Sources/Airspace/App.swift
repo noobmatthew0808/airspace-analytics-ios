@@ -45,7 +45,7 @@ struct RootView: View {
                     }.frame(maxWidth:.infinity).frame(height:52)
                      .foregroundStyle((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.text : SkyColors.dim)
                      .background((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.selected : .clear,in:Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
+                }.buttonStyle(.plain).accessibilityIdentifier("tab-"+t.rawValue.lowercased()).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
             }
         }.padding(6).frame(maxWidth:528).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
          .padding(.horizontal,12).padding(.bottom,12)

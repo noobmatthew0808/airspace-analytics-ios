@@ -21,6 +21,7 @@ targets:
     scheme:
       testTargets:
         - AirspaceTests
+        - AirspaceMapUITests
   AirspaceTests:
     type: bundle.unit-test
     platform: iOS
@@ -30,3 +31,14 @@ targets:
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
+
+  AirspaceMapUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: AirspaceAnalytics
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AirspaceAnalytics

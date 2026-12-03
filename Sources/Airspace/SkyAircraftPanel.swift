@@ -120,6 +120,7 @@ struct SkyAircraftPanel:View {
                 .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header")
                 .onTapGesture{withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded.toggle()}}
                 .onLongPressGesture(perform:onFollow)
+                .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded.toggle()}}
                 .gesture(DragGesture(minimumDistance:10).updating($dragY){v,state,_ in state=v.translation.height}.onEnded{v in
                     switch SkyPanelMotion.destination(expanded:expanded,translation:v.translation.height,predicted:v.predictedEndTranslation.height){
                     case .expanded:withAnimation(.spring(response:0.32,dampingFraction:0.9)){expanded=true}
@@ -174,11 +175,11 @@ struct SkyAircraftPanel:View {
                         SkyDetailSection(title:"All ADS-B fields",open:false){
                             SkyTileGrid(values:a.raw.keys.sorted().map{($0,String(describing:a.raw[$0] ?? "–"))})
                         }
-                    }.padding(.horizontal,12).padding(.bottom,16)
+                    }.padding(.horizontal,12).padding(.bottom,16+g.safeAreaInsets.bottom)
                 }.scrollDisabled(!expanded || dragY != 0).accessibilityIdentifier("aircraft-expanded-body")
             }
             Spacer(minLength:0)
-        }.frame(width:g.size.width,height:g.size.height+g.safeAreaInsets.bottom,alignment:.top)
+        }.frame(width:g.size.width,height:g.size.height,alignment:.top)
             .foregroundStyle(SkyColors.text)
             .background(SkyColors.bg,in:UnevenRoundedRectangle(topLeadingRadius:24*min(1,y/max(1,collapsed)),topTrailingRadius:24*min(1,y/max(1,collapsed))))
             .shadow(color:.black.opacity(0.28),radius:10,y:-3)

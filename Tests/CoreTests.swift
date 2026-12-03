@@ -80,6 +80,27 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(SkyFormat.labelAltitude(Aircraft(["hex":"abc123","alt_baro":34700])!),"FL347")
         XCTAssertEqual(SkyCountry.of("400001"),"United Kingdom")
     }
+    func testAircraftPanelDetents(){
+        XCTAssertEqual(SkyPanelMotion.offset(full:800,peek:170,expanded:false,drag:0),630)
+        XCTAssertEqual(SkyPanelMotion.offset(full:800,peek:170,expanded:false,drag:-200),430)
+        XCTAssertEqual(SkyPanelMotion.offset(full:800,peek:170,expanded:true,drag:200),200)
+        XCTAssertEqual(SkyPanelMotion.offset(full:800,peek:170,expanded:true,drag:-200),0)
+        XCTAssertEqual(SkyPanelMotion.destination(expanded:false,translation:-120,predicted:-120),.expanded)
+        XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:120,predicted:120),.collapsed)
+        XCTAssertEqual(SkyPanelMotion.destination(expanded:false,translation:120,predicted:120),.dismissed)
+        XCTAssertEqual(SkyPanelMotion.destination(expanded:false,translation:8,predicted:8),.collapsed)
+    }
+    func testRollingChunkAndColourRuns(){
+        XCTAssertEqual(SkyChunkHistory.candidates(["chunks":["chunk_100000.gz","chunk_200000.gz","current_small.gz","../bad"]],from:150),["chunk_200000.gz","current_small.gz"])
+        let data:[String:Any]=["files":[["now":200,"aircraft":[["abc123",10000,200,90,51,0,3,"adsb"],["bad",0,0,0,51,0,0]]]]]
+        let result=SkyChunkHistory.points(data,from:190,to:200,allowed:["abc123"])
+        XCTAssertEqual(result["abc123"]?.first?.time,197)
+        XCTAssertEqual(SkyChunkHistory.merge(result["abc123"] ?? [],result["abc123"] ?? [],cutoff:190).count,1)
+        func p(_ t:Double,_ alt:Double)->TracePoint{TracePoint(time:t,lat:51+t/10000,lon:0,altitude:alt,ground:false,newLeg:false)}
+        let runs=SkyTrailRun.runs([p(0,30000),p(10,30050),p(20,31000),p(100,31000),p(110,31050)])
+        XCTAssertEqual(runs.count,3);XCTAssertEqual(runs.map(\.gap),[false,true,false])
+        XCTAssertEqual(runs.first?.altitude,30000)
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

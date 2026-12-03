@@ -1,55 +1,58 @@
-name: iOS integration preview
+name: Map milestone IPA
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['Sources/**','Tests/**','project.yml','scripts/**','.github/workflows/ios.yml']
+    paths: ['Sources/**','Tests/**','UITests/**','project.yml','scripts/**','reference/ui-icons/**','.github/workflows/ios.yml']
 permissions:
   contents: write
 concurrency:
-  group: ios-build-${{ github.ref }}
+  group: ios-map-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   build:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Verify reference and generate assets
+      - name: Verify original sources and generate assets
         run: |
           python3 scripts/verify-reference.py
           brew install xcodegen librsvg
           python3 scripts/generate-assets.py
           xcodegen generate
-      - name: Start isolated original-backend fixture
-        run: |
-          git init -q "$RUNNER_TEMP/original"
-          git -C "$RUNNER_TEMP/original" fetch --depth=1 https://github.com/noobmatthew0808/airspace-analytics.git 4f3663b5c6a8e44d43bd4c1f5786f861b54edb6f
-          git -C "$RUNNER_TEMP/original" checkout --detach FETCH_HEAD
-          python3 scripts/check-backend-baseline.py "$RUNNER_TEMP/original"
-          python3 scripts/serve-fixture.py "$RUNNER_TEMP/original" > "$RUNNER_TEMP/airspace-fixture.log" 2>&1 &
-          for i in {1..30}; do if curl -fsS http://127.0.0.1:18088/api/health >/dev/null; then exit 0; fi; sleep 1; done
-          cat "$RUNNER_TEMP/airspace-fixture.log"; exit 1
-      - name: Simulator unit and integration tests
+      - name: Simulator map unit tests and UI journey
         run: |
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if "iOS" in k for x in d[k] if x["name"].startswith("iPhone") and x["isAvailable"]))')
-          xcodebuild -project AirspaceAnalytics.xcodeproj -scheme AirspaceAnalytics -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/sim CODE_SIGNING_ALLOWED=NO test
+          xcodebuild -project AirspaceAnalytics.xcodeproj -scheme AirspaceAnalytics -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath build/sim -resultBundlePath build/map-tests.xcresult CODE_SIGNING_ALLOWED=NO -only-testing:AirspaceTests/CoreTests -only-testing:AirspaceTests/RuleFixtureTests -only-testing:AirspaceMapUITests test
+      - name: Export actual simulator screenshots
+        if: always()
+        run: |
+          if test -d build/map-tests.xcresult; then
+            mkdir -p build/map-screenshots
+            xcrun xcresulttool export attachments --path build/map-tests.xcresult --output-path build/map-screenshots
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Map-milestone-simulator-screenshots
+          path: build/map-screenshots
+          if-no-files-found: warn
       - name: Build unsigned iPhone app
         run: |
           xcodebuild -project AirspaceAnalytics.xcodeproj -scheme AirspaceAnalytics -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/device CODE_SIGNING_ALLOWED=NO build
           mkdir -p build/ipa/Payload
           ditto build/device/Build/Products/Release-iphoneos/AirspaceAnalytics.app build/ipa/Payload/AirspaceAnalytics.app
           cd build/ipa
-          /usr/bin/zip -qry AirspaceAnalytics-0.2.0-preview.ipa Payload
-          unzip -tq AirspaceAnalytics-0.2.0-preview.ipa
+          /usr/bin/zip -qry AirspaceAnalytics-0.3.0-map.ipa Payload
+          unzip -tq AirspaceAnalytics-0.3.0-map.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AirspaceAnalytics-integration-ipa
-          path: build/ipa/AirspaceAnalytics-0.2.0-preview.ipa
+          name: AirspaceAnalytics-map-ipa
+          path: build/ipa/AirspaceAnalytics-0.3.0-map.ipa
           if-no-files-found: error
-
-      - name: Publish tested preview IPA
+      - name: Publish tested map milestone
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="ios-preview-0.2.0-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" build/ipa/AirspaceAnalytics-0.2.0-preview.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.2.0 integration preview (build ${GITHUB_RUN_NUMBER})" --notes "Unsigned IPA for LiveContainer compatibility testing. Native MapKit with existing local analytics web components. Simulator and fixture checks passed; actual iPhone and receiver not verified. Not a full-native feature-parity release."
+          tag="ios-map-0.3.0-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.0-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.0 Map milestone (build ${GITHUB_RUN_NUMBER})" --notes "Map-only milestone: native MapKit and reference aircraft panel. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."

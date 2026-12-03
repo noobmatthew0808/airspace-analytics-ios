@@ -15,7 +15,13 @@ struct RadarView: View {
     @State private var backfillTask:Task<Void,Never>?
     @State private var enriched:[String:[String:Any]]=[:]
     @State private var photoCache:[String:[String:Any]]=[:]
-    private var fixture:Bool {ProcessInfo.processInfo.arguments.contains("-sky-map-fixture")}
+    private var fixture:Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-sky-map-fixture")
+        #else
+        false
+        #endif
+    }
     @Environment(\.scenePhase) private var phase
     @State private var camera:MapCameraPosition = .automatic
     @State private var planes:[Aircraft]=[]
@@ -74,6 +80,7 @@ struct RadarView: View {
     private var connectionWarning:String? {
         if fixture{return nil}
         if base.isEmpty{return "Configure local servers in Settings"}
+        if error=="Receiver snapshot is stale."{return error}
         if last==nil && error != nil{return "Can’t reach server · retrying"}
         if let last {let age=Int(warningNow.timeIntervalSince(max(last,shownSince)));if age>=5{return "No update for \(age)s · retrying"}}
         return nil
@@ -100,7 +107,7 @@ struct RadarView: View {
                         }
                     }
                 }
-                if headingCoords.count>1 {MapPolyline(coordinates:headingCoords).stroke(SkyColors.accent,style:StrokeStyle(lineWidth:2,dash:[5,4]))}
+                if headingCoords.count>1,let a=active,!a.ground {MapPolyline(coordinates:headingCoords).stroke(SkyColors.altitude(a.altitude,a.ground).opacity(0.85),style:StrokeStyle(lineWidth:2.5,lineCap:.round))}
                 ForEach(SkyTrailRun.runs(leg)){run in
                     MapPolyline(coordinates:run.points.map(coordinate)).stroke(SkyColors.altitude(run.altitude,run.ground),style:StrokeStyle(lineWidth:3,lineCap:.round,lineJoin:.round,dash:run.gap ? [3,5]:[]))
                 }
@@ -135,7 +142,7 @@ struct RadarView: View {
                     // Screenshot layout: layers accessible through Filters, no permanent top-right control.
                 }.padding(12)
                 Spacer()
-                navigationBar
+                navigationBar.accessibilityHidden(active != nil)
             }
             if let a=active {
                 VStack(spacing:0){
@@ -346,6 +353,7 @@ struct RadarView: View {
                 rows.compactMap{row in Aircraft(enrich(row))}.forEach {unique[$0.id]=$0}
                 planes=unique.values.sorted{$0.id<$1.id};last=Date();error=nil
                 let now=number(obj["now"]) ?? Date().timeIntervalSince1970
+                if Date().timeIntervalSince1970-now>90 {error="Receiver snapshot is stale."}
                 let previous=lastSnapshot;lastSnapshot=now
                 if trailSeconds>0 && (previous==nil || now-(previous ?? now)>15){backfillTask?.cancel();backfillTask=Task{await backfill(from:max(previous ?? now-trailSeconds,now-trailSeconds),to:now)}}
                 var next:[String:[TracePoint]]=[:]
