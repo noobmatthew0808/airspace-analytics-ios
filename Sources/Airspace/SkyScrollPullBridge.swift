@@ -72,11 +72,12 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             case .began:origin=nil;distance=0;startedAtTop=atTop;originalBounces=s.bounces;if parent.enabled{beginActivity()}
             case .changed:
                 guard parent.enabled else{return}
-                if origin==nil,atTop,translation>0,(startedAtTop || velocity>=0) {
+                if origin==nil,atTop,translation>3,(startedAtTop || velocity>=0) {
                     origin=startedAtTop ? 0:translation
                     s.bounces=false
                 }
                 if let origin {
+                    if translation<origin-8 {self.origin=nil;distance=0;s.bounces=originalBounces;parent.onPull(0);return}
                     distance=max(0,translation-origin)
                     let top = -s.adjustedContentInset.top
                     if abs(s.contentOffset.y-top)>0.5{s.setContentOffset(CGPoint(x:s.contentOffset.x,y:top),animated:false)}

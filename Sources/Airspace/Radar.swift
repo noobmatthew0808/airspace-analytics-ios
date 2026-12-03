@@ -15,7 +15,8 @@ struct RadarView: View {
     @State private var backfillTask:Task<Void,Never>?
     @State private var enriched:[String:[String:Any]]=[:]
     @State private var photoHex:String?
-    @State private var panelReady=false
+    @State private var panelFeed=SkyPanelFeed()
+    @State private var priorityRouteKey:String?
     @State private var preparedPhotos=SkyPreparedPhotos()
     @AppStorage("prefetchVisibleAircraftPhotos") private var prefetchPhotos=true
     @AppStorage("allowExternalAircraftPhotos") private var allowExternalPhotos=true
@@ -65,8 +66,13 @@ struct RadarView: View {
     @State private var showAdvanced=false
     @AppStorage("mapLabels") private var labels=true
     @State private var expanded=false
-    private var positioned:[Aircraft] {planes.filter { $0.lat != nil && $0.lon != nil && (number($0.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !$0.nonAircraft) }}
-    private var visible:[Aircraft] {positioned.filter {dimFiltered || matches($0) || $0.id==selected}.sorted{a,b in let x=matches(a)||a.id==selected,y=matches(b)||b.id==selected;return x==y ? a.id<b.id:(!x && y)}}
+    private func isPositioned(_ a:Aircraft)->Bool {a.lat != nil && a.lon != nil && (number(a.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !a.nonAircraft)}
+    private var positioned:[Aircraft] {planes.filter{isPositioned($0)}}
+    private var visible:[Aircraft] {
+        var dim:[Aircraft]=[],normal:[Aircraft]=[]
+        for a in positioned {if a.id==selected || matches(a){normal.append(a)}else if dimFiltered{dim.append(a)}}
+        return dim+normal
+    }
     private var matchCount:Int {positioned.filter{matches($0)}.count}
     private var leg:[TracePoint] {TracePoint.currentLeg(trace)}
     private func matches(_ a:Aircraft)->Bool {
@@ -89,7 +95,7 @@ struct RadarView: View {
         if let last {let age=Int(warningNow.timeIntervalSince(max(last,shownSince)));if age>=5{return "No update for \(age)s · retrying"}}
         return nil
     }
-    private var active:Aircraft? {positioned.first{$0.id==selected}}
+    private var active:Aircraft? {guard let selected else{return nil};return planes.first{$0.id==selected && isPositioned($0)}}
     private func coord(_ a:Aircraft)->CLLocationCoordinate2D? {guard let lat=a.lat,let lon=a.lon else{return nil};return .init(latitude:lat,longitude:lon)}
     @MapContentBuilder private var receiverContent:some MapContent {
                 if let receiver {
@@ -173,9 +179,9 @@ struct RadarView: View {
             }
     }
     @ViewBuilder private var aircraftOverlay:some View {
-            if panelReady,let a=active {
+            if let a=active {
                 VStack(spacing:0){
-                    SkyAircraftPanel(a:a,metadata:metadata,photo:photoHex==a.id ? photo:nil,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
+                    SkyAircraftPanel(a:a,feed:panelFeed,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).equatable().id(a.id)
                 }.transition(.identity).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
             }
     }
@@ -310,20 +316,6 @@ struct RadarView: View {
     private var pollID:String{[base,String(describing:phase),String(isActive)].joined(separator:"|")}
     private var routeID:String{[pollID,analytics].joined(separator:"|")}
     private var traceID:String{[selected ?? "",String(isActive)].joined(separator:"|")}
-    private func revealSelection() async {
-        guard let a=active,!panelReady else{return}
-        let key=routeKey(a)
-        // Cached routes open immediately. Give genuinely new flights a short head start,
-        // without keeping the map blocked indefinitely if their route is unavailable.
-        for _ in 0..<12 {
-            guard !Task.isCancelled,selected==a.id else{return}
-            if routeCache[key]?.display != nil{break}
-            do{try await Task.sleep(for:.milliseconds(100))}catch{return}
-        }
-        guard !Task.isCancelled,selected==a.id else{return}
-        metadata=selectionMetadata(a).merging(metadata){fresh,old in fresh}
-        panelReady=true
-    }
     private func refreshSelection() async {
         guard let a=active,a.validHex,!fixture else{return}
         photoRequested=true
@@ -331,7 +323,7 @@ struct RadarView: View {
         async let photoTask:Void=fetchPhoto(a)
         _=await(metadataTask,photoTask)
         if photoHex != a.id,!Task.isCancelled,selected==a.id,let reg=string(metadata["registration"]),reg != a.registration {
-            if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:reg,external:allowExternalPhotos),!Task.isCancelled,selected==a.id{photoHex=a.id;photo=info.fields}
+            if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:reg,external:allowExternalPhotos),!Task.isCancelled,selected==a.id{photoHex=a.id;photo=info.fields;preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info);syncPanel()}
         }
     }
     private func runPoll() async {
@@ -364,7 +356,6 @@ struct RadarView: View {
     var body:some View {
         pollingView
             .task(id:selected ?? ""){await refreshSelection()}
-            .task(id:selected ?? ""){await revealSelection()}
             .task(id:traceID){await runTrace()}
             .onChange(of:isActive){_,active in if !active{backfillTask?.cancel();backfillTask=nil}}
     }
@@ -405,16 +396,16 @@ struct RadarView: View {
     }
     private func mapLabels(_ drawn:[Aircraft],matched:Set<String>,size:CGSize)->[String:String] {
         guard labels else{return [:]}
+        let fields=Set(labelFields.split(separator:",").map(String.init))
         let candidates=drawn.compactMap{a -> SkyLabelCandidate? in
             guard let c=coord(a) else{return nil}
-            return SkyLabelCandidate(id:a.id,coordinate:c,iconSize:CGFloat(28*iconScale*(AircraftIcons.scales[a.icon] ?? 1)),text:matched.contains(a.id) || a.id==selected ? mapLabel(a):"",selected:a.id==selected)
+            return SkyLabelCandidate(id:a.id,coordinate:c,iconSize:CGFloat(28*iconScale*(AircraftIcons.scales[a.icon] ?? 1)),text:matched.contains(a.id) || a.id==selected ? mapLabel(a,fields:fields):"",selected:a.id==selected)
         }
         // Before the first camera callback, show icons only, never unplaced labels.
         guard let region=cameraRegion else{return [:]}
         return SkyLabelLayout.place(candidates,region:region,heading:cameraHeading,size:size)
     }
-    private func mapLabel(_ a:Aircraft)->String {
-        let f=Set(labelFields.split(separator:",").map(String.init))
+    private func mapLabel(_ a:Aircraft,fields f:Set<String>)->String {
         var parts:[String]=[]
         if f.contains("callsign"){parts.append(a.title)}
         if f.contains("registration"),let r=a.registration,r != a.title{parts.append(r)}
@@ -451,7 +442,7 @@ struct RadarView: View {
         if let current=active,routeKey(current)==key {
             var next=metadata
             for (field,value) in selectionMetadata(current){next[field]=value}
-            if !NSDictionary(dictionary:next).isEqual(NSDictionary(dictionary:metadata)){metadata=next}
+            if !NSDictionary(dictionary:next).isEqual(NSDictionary(dictionary:metadata)){metadata=next;syncPanel()}
         }
     }
     private func pollRoutes() async {
@@ -462,6 +453,7 @@ struct RadarView: View {
                 let candidates=planes.filter{a in
                     guard a.validHex,a.callsign != nil else{return false}
                     let k=routeKey(a),cached=routeCache[k]
+                    guard k != priorityRouteKey else{return false}
                     return SkyRouteWarmup.due(updated:cached?.updated,hasRoute:cached?.display != nil,attempted:attempted[k],now:now)
                 }.sorted{a,b in
                     // Selected first, then positioned aircraft, then new arrivals before refreshes.
@@ -472,7 +464,7 @@ struct RadarView: View {
                     if ap != bp{return ap}
                     return a.id<b.id
                 }
-                let batch=Array(candidates.prefix(8))
+                let batch=Array(candidates.prefix(24))
                 if !batch.isEmpty {
                     for a in batch{attempted[routeKey(a)]=now}
                     let items=batch.map{$0.id.uppercased()+":"+($0.callsign ?? "")}.joined(separator:",")
@@ -486,13 +478,13 @@ struct RadarView: View {
                 if enriched.count>1024{let current=Set(planes.map(\.id));enriched=enriched.filter{current.contains($0.key)}}
             }
             // One bounded batch in flight. New callsigns become eligible immediately.
-            do {try await Task.sleep(for:.milliseconds(500))}catch{return}
+            do {try await Task.sleep(for:.seconds(2))}catch{return}
         }
     }
     private func fetchPhoto(_ a:Aircraft) async {
         let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:a.registration,external:allowExternalPhotos)
         guard !Task.isCancelled,selected==a.id else{return}
-        if let info {preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info);photoHex=a.id;photo=info.fields}
+        if let info {preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info);photoHex=a.id;photo=info.fields;syncPanel()}
     }
     private func warmVisiblePhotos() async {
         guard isActive,phase == .active,!fixture,prefetchPhotos else{return}
@@ -526,11 +518,15 @@ struct RadarView: View {
         }
     }
     private func fetchMetadata(_ a:Aircraft) async {
+        guard !analytics.isEmpty else{return}
         let key=routeKey(a)
         let code=a.id.uppercased()
-        // Callsign routes are handled by the prioritised worker; avoid duplicate slow calls.
-        if a.callsign==nil && enriched[a.id]==nil {
-            let query=code+(a.callsign.map{":"+String($0)} ?? "")
+        // Restore the immediate on-selection request that worked in 0.3.3.
+        // The warmup worker skips this key until the selected request is complete.
+        priorityRouteKey=key
+        defer{if priorityRouteKey==key{priorityRouteKey=nil}}
+        let query=code+(a.callsign.map{":"+String($0)} ?? "")
+        if routeCache[key]?.display==nil || enriched[a.id]==nil {
             if let j=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":query]),
                !Task.isCancelled,let row=(j["aircraft"] as? [String:[String:Any]])?[code] {
                 acceptDetails(row,for:a,at:Date())
@@ -542,20 +538,36 @@ struct RadarView: View {
                let current=active,routeKey(current)==key,let historic=details["aircraft"] as? [String:Any]{
                 var merged=metadata
                 for (k,v) in historic where k != "route" && string(merged[k])==nil{merged[k]=v}
-                if !NSDictionary(dictionary:merged).isEqual(NSDictionary(dictionary:metadata)){metadata=merged}
+                if !NSDictionary(dictionary:merged).isEqual(NSDictionary(dictionary:metadata)){metadata=merged;syncPanel()}
                 var identity=enriched[a.id] ?? [:]
                 for (k,v) in historic where k != "route" && string(identity[k])==nil{identity[k]=v}
                 enriched[a.id]=identity
             }
         }
+        // A busy server resolver may return an empty route. Retry once, without
+        // blocking the sheet or generating requests on every receiver tick.
+        if a.callsign != nil,routeCache[key]?.display==nil {
+            do{try await Task.sleep(for:.seconds(3))}catch{return}
+            guard !Task.isCancelled,let current=active,routeKey(current)==key,routeCache[key]?.display==nil else{return}
+            if let j=try? await LocalAPI.shared.json(analytics,"/api/live/details",["items":query]),
+               !Task.isCancelled,let row=(j["aircraft"] as? [String:[String:Any]])?[code]{acceptDetails(row,for:a,at:Date())}
+        }
     }
-    private func dismissAircraft(){selected=nil;panelReady=false;expanded=false;following=false;trace=[];photo=nil;photoHex=nil;metadata=[:]}
+    private func syncPanel(){
+        guard let a=active else{return}
+        var details=metadata
+        details.removeValue(forKey:"route")
+        if let route=routeCache[routeKey(a)]?.display{details["route"]=route}
+        panelFeed.submit(.init(aircraft:a,metadata:details,photo:photoHex==a.id ? photo:nil))
+    }
+    private func dismissAircraft(){selected=nil;expanded=false;following=false;trace=[];photo=nil;photoHex=nil;metadata=[:];panelFeed.clear()}
     private func select(_ a:Aircraft,_ follow:Bool) {
         if selected != a.id {
             expanded=false;trace=liveTrails[a.id] ?? [];metadata=selectionMetadata(a)
             if let ready=preparedPhotos.get(base:analytics,hex:a.id,external:allowExternalPhotos){photo=ready.fields;photoHex=a.id}
             else{photo=nil;photoHex=nil}
-            panelReady=fixture || analytics.isEmpty || a.callsign==nil || routeCache[routeKey(a)]?.display != nil
+            photoRequested=true
+            panelFeed.reset(.init(aircraft:a,metadata:metadata,photo:photo))
             selected=a.id
         }
         following=follow
@@ -595,7 +607,8 @@ struct RadarView: View {
                 if let a=active,let lat=a.lat,let lon=a.lon {
                     let t=now-(number(a.raw["seen_pos"]) ?? 0)
                     if trace.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true{trace.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
-                    if following{followPosition(.init(latitude:lat,longitude:lon))}
+                    if following && !expanded{followPosition(.init(latitude:lat,longitude:lon))}
+                    syncPanel()
                 }else if selected != nil{dismissAircraft()}
             } catch {if Task.isCancelled{return};self.error="Receiver unavailable · \(error.localizedDescription)"}
             do {try await Task.sleep(for:.seconds(error == nil ? delay : max(5,delay)))} catch {return}

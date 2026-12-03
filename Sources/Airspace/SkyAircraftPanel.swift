@@ -19,10 +19,8 @@ enum SkyFormat {
     }
     static func flags(_ flags:Int)->String? {let v=[(1,"Military"),(2,"Interesting"),(4,"PIA"),(8,"LADD")].filter{flags & $0.0 != 0}.map{$0.1};return v.isEmpty ? nil:v.joined(separator:", ")}
     static func messageAge(_ seconds:Double?)->String {
-        guard let s=seconds,s.isFinite,s>=0 else{return "Last msg —"}
-        if s<60{return String(format:"Last msg %.1f s ago",s)}
-        if s<3600{return "Last msg "+String(Int(s)/60)+"m "+String(Int(s)%60)+"s ago"}
-        return "Last msg "+String(Int(s)/3600)+"h ago"
+        guard let s=seconds,s.isFinite,s>=0 else{return "—"}
+        return s<10 ? String(format:"%.1fs",s):String(format:"%.0fs",s)
     }
     static func source(_ s:String?)->String? {guard let s else{return nil};return ["adsb_icao":"ADS-B","adsb_icao_nt":"ADS-B","adsr_icao":"ADS-R","tisb_icao":"TIS-B","tisb_trackfile":"TIS-B","tisb_other":"TIS-B","mlat":"MLAT","mode_s":"Mode S","adsc":"ADS-C"][s] ?? s}
 }
@@ -31,6 +29,7 @@ struct SkyTile:View,Equatable {
     let value:String?
     var marker:String?=nil
     var markerColor:Color=SkyColors.dim
+    var secondary:String?=nil
     var body:some View {
         VStack(alignment:.leading,spacing:3) {
             Text(label.uppercased()).font(.system(size:11,weight:.medium)).tracking(0.4).foregroundStyle(SkyColors.dim).lineLimit(1)
@@ -38,7 +37,8 @@ struct SkyTile:View,Equatable {
                 if let marker{Text(marker).foregroundStyle(markerColor).font(.system(size:16))}
                 Text(value ?? "–").font(.system(size:16,weight:.medium)).lineLimit(2).minimumScaleFactor(0.75)
             }
-        }.padding(.horizontal,12).padding(.vertical,10).frame(maxWidth:.infinity,minHeight:60,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
+            if let secondary{Text(secondary).font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1).minimumScaleFactor(0.8)}
+        }.padding(.horizontal,10).padding(.vertical,8).frame(maxWidth:.infinity,alignment:.leading).frame(height:secondary==nil ? 64:72,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
     }
 }
 struct SkyTileGrid:View {
@@ -50,34 +50,63 @@ private struct SkyTileGridContent:View,Equatable {
     static func ==(lhs:Self,rhs:Self)->Bool {lhs.values.elementsEqual(rhs.values,by:{a,b in a.0==b.0 && a.1==b.1})}
     var body:some View {
         let present=values.compactMap{pair in pair.1.map{(pair.0,$0)}}
-        LazyVGrid(columns:[GridItem(.flexible(),spacing:8),GridItem(.flexible(),spacing:8)],spacing:8){
-            ForEach(present.indices,id:\.self){i in SkyTile(label:present[i].0,value:present[i].1).equatable()}
+        VStack(spacing:8){
+            ForEach(0..<((present.count+1)/2),id:\.self){row in
+                HStack(spacing:8){
+                    let i=row*2
+                    SkyTile(label:present[i].0,value:present[i].1).equatable()
+                    if i+1<present.count{SkyTile(label:present[i+1].0,value:present[i+1].1).equatable()}
+                    else{Color.clear.frame(maxWidth:.infinity).frame(height:64)}
+                }
+            }
         }
+    }
+}
+// The disclosure's measured height animates with its content clipped inside it.
+// Closing never leaves a disappearing grid painted over the next section.
+private struct SkyRevealLayout:Layout {
+    var fraction:CGFloat
+    var animatableData:CGFloat{get{fraction}set{fraction=newValue}}
+    func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize{
+        guard let child=subviews.first else{return .zero}
+        let size=child.sizeThatFits(.init(width:proposal.width,height:nil))
+        return CGSize(width:proposal.width ?? size.width,height:size.height*max(0,min(1,fraction)))
+    }
+    func placeSubviews(in bounds:CGRect,proposal:ProposedViewSize,subviews:Subviews,cache:inout ()){
+        guard let child=subviews.first else{return}
+        child.place(at:bounds.origin,anchor:.topLeading,proposal:.init(width:bounds.width,height:nil))
     }
 }
 struct SkyDetailSection<Content:View>:View {
     let title:String
-    @State var open:Bool
-    @ViewBuilder var content:()->Content
+    @State private var open:Bool
+    @State private var mounted:Bool
+    let content:()->Content
+    init(title:String,open:Bool,@ViewBuilder content:@escaping()->Content){
+        self.title=title;_open=State(initialValue:open);_mounted=State(initialValue:open);self.content=content
+    }
     var body:some View {
         VStack(spacing:0){
-            Button{open.toggle()}label:{
-                HStack{Text(title.uppercased()).font(.system(size:14,weight:.medium));Spacer();Image(systemName:open ? "chevron.up":"chevron.down").font(.system(size:14))}
+            Button(action:toggle){
+                HStack{Text(title.uppercased()).font(.system(size:14,weight:.medium));Spacer();Image(systemName:"chevron.down").font(.system(size:14)).rotationEffect(.degrees(open ? 180:0))}
                     .foregroundStyle(SkyColors.dim).padding(.horizontal,4).frame(maxWidth:.infinity,minHeight:44).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if open{content().transition(.opacity)}
-        }.animation(.easeOut(duration:0.18),value:open)
+            }.buttonStyle(.plain).accessibilityIdentifier("section-"+title)
+            SkyRevealLayout(fraction:open ? 1:0){
+                if mounted{content().transition(.identity)}
+            }.clipped().accessibilityHidden(!open).allowsHitTesting(open)
+        }
+    }
+    private func toggle(){
+        let next = !open
+        if next{mounted=true}
+        withAnimation(.easeInOut(duration:0.20),completionCriteria:.logicallyComplete){open=next} completion:{
+            if !open{mounted=false}
+        }
     }
 }
-private struct SkyPanelSnapshot {
-    let aircraft:Aircraft
-    let metadata:[String:Any]
-    let photo:[String:Any]?
-}
-struct SkyAircraftPanel:View {
+struct SkyAircraftPanel:View,Equatable {
     let a:Aircraft
-    let metadata:[String:Any]
-    let photo:[String:Any]?
+    @ObservedObject var feed:SkyPanelFeed
     let receiver:CLLocationCoordinate2D?
     @Binding var expanded:Bool
     @Binding var requested:Bool
@@ -86,18 +115,20 @@ struct SkyAircraftPanel:View {
     let onDismiss:()->Void
     let onHistory:()->Void
     let onAlert:()->Void
+    static func ==(lhs:Self,rhs:Self)->Bool {
+        lhs.a.id==rhs.a.id && lhs.feed === rhs.feed && lhs.following==rhs.following &&
+        lhs.receiver?.latitude==rhs.receiver?.latitude && lhs.receiver?.longitude==rhs.receiver?.longitude
+    }
     @State private var dragY:CGFloat=0
     @State private var presented=false
-    @State private var scrollSnapshot:SkyPanelSnapshot?
-    private let headerHeight:CGFloat=116
-    private let peekHeight:CGFloat=226
+    @State private var detailsMounted=false
     private var panelAnimation:Animation {.spring(response:0.30,dampingFraction:0.93)}
     private var bottomInset:CGFloat {
         UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first(where:{$0.isKeyWindow})?.safeAreaInsets.bottom ?? 0
     }
-    private var displayed:Aircraft{scrollSnapshot?.aircraft ?? a}
-    private var displayedMetadata:[String:Any]{scrollSnapshot?.metadata ?? metadata}
-    private var displayedPhoto:[String:Any]?{if let snapshot=scrollSnapshot{return snapshot.photo};return photo}
+    private var displayed:Aircraft{feed.snapshot?.aircraft ?? a}
+    private var displayedMetadata:[String:Any]{feed.snapshot?.metadata ?? [:]}
+    private var displayedPhoto:[String:Any]?{feed.snapshot?.photo}
     private func n(_ key:String)->Double?{number(displayed.raw[key])}
     private func s(_ key:String)->String?{string(displayed.raw[key])}
     private var route:String?{string(displayedMetadata["route"])}
@@ -113,81 +144,93 @@ struct SkyAircraftPanel:View {
         for key in keys{if let str=string(displayedPhoto?[key]),let u=URL(string:str),u.scheme=="https",u.user==nil,u.password==nil{return u}}
         return nil
     }
+    private func photoColumn(width:CGFloat)->some View {
+        VStack(spacing:5){
+            ZStack{
+                RoundedRectangle(cornerRadius:12).fill(SkyColors.card)
+                if let thumb=photoURL(["thumbnail_url"]),let link=photoURL(["photo_link"]),let credit=string(displayedPhoto?["photographer"]){
+                    Link(destination:link){
+                        SkyPhotoView(url:expanded ? (photoURL(["large_url"]) ?? thumb):thumb,fallback:thumb)
+                            .overlay(alignment:.bottomTrailing){
+                                Text("© "+credit+" · planespotters.net").font(.system(size:8)).lineLimit(1)
+                                    .padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)
+                            }
+                    }.buttonStyle(.plain).accessibilityLabel("Aircraft photograph by "+credit)
+                }else{Image(systemName:"photo").foregroundStyle(SkyColors.dim).accessibilityHidden(true)}
+            }.frame(width:width,height:width/1.5).clipped().clipShape(RoundedRectangle(cornerRadius:12))
+            HStack(spacing:4){
+                Text("HEX "+displayed.id.uppercased()).font(.system(size:10,weight:.medium)).lineLimit(1)
+                Spacer(minLength:2)
+                Text(messageAge).font(.system(size:11,weight:.medium)).monospacedDigit().accessibilityLabel("Time since last message "+messageAge)
+            }.foregroundStyle(SkyColors.dim).lineLimit(1).minimumScaleFactor(0.75)
+        }.frame(width:width,alignment:.topTrailing).accessibilityIdentifier("aircraft-photo-column")
+    }
+    private func header(width:CGFloat)->some View {
+        VStack(spacing:0){
+            ZStack{
+                Capsule().fill(SkyColors.dim.opacity(0.55)).frame(width:36,height:4)
+                if expanded {
+                    HStack{Spacer();Button{settle(.collapsed)}label:{Image(systemName:"chevron.down").font(.system(size:14,weight:.semibold)).frame(width:44,height:30).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("Collapse to map")}
+                }
+            }.frame(height:28)
+            HStack(alignment:.top,spacing:10){
+                VStack(alignment:.leading,spacing:6){
+                    HStack(spacing:4){
+                        Text(displayed.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.60).onLongPressGesture(perform:onFollow)
+                        if following{Button(action:onFollow){Image(systemName:"mappin").foregroundStyle(SkyColors.accent)}.buttonStyle(.plain).accessibilityLabel("Stop following")}
+                    }
+                    if let model{Text(model).font(.system(size:13)).foregroundStyle(SkyColors.dim).lineLimit(2)}
+                    Text(route ?? "—").font(.system(size:19,weight:.semibold)).foregroundStyle(route == nil ? SkyColors.dim:SkyColors.accent).lineLimit(1).minimumScaleFactor(0.65).accessibilityIdentifier("compact-aircraft-route")
+                }.frame(maxWidth:.infinity,alignment:.topLeading).padding(.top,4)
+                photoColumn(width:width)
+            }.frame(height:SkyPanelSizing.headerHeight(photoWidth:width),alignment:.top).padding(.horizontal,16)
+            GeometryReader{g in
+                let unit=(g.size.width-16)/3.2
+                HStack(spacing:8){
+                    SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground),secondary:SkyFormat.rate(SkyFormat.vertical(displayed)) ?? "– ft/min").frame(width:unit*1.2)
+                    SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed)).frame(width:unit*0.95).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
+                    SkyTile(label:"Reg",value:registration).frame(width:unit*1.05).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
+                }
+            }.frame(height:72).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
+        }.contentShape(Rectangle())
+            .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header").accessibilityValue(expanded ? "Expanded":"Collapsed")
+            .onTapGesture{settle(expanded ? .collapsed:.expanded)}
+            .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){settle(expanded ? .collapsed:.expanded)}
+            .highPriorityGesture(headerDrag)
+    }
     var body:some View {
         GeometryReader{g in
-        let peek=peekHeight+bottomInset
-        let y=presented ? SkyPanelMotion.offset(full:g.size.height,peek:peek,expanded:expanded,drag:dragY):g.size.height
-        VStack(spacing:0){
+            let small=SkyPanelSizing.compactWidth(screen:g.size.width)
+            let peek=28+SkyPanelSizing.headerHeight(photoWidth:small)+72+22+bottomInset
+            let y=presented ? SkyPanelMotion.offset(full:g.size.height,peek:peek,expanded:expanded,drag:dragY):g.size.height
+            let progress=SkyPanelSizing.progress(full:g.size.height,peek:peek,offset:y)
+            let photoWidth=SkyPanelSizing.photoWidth(screen:g.size.width,progress:progress)
             VStack(spacing:0){
-                ZStack {
-                    Capsule().fill(SkyColors.dim.opacity(0.55)).frame(width:36,height:4)
-                    if expanded {
-                        HStack{Spacer();Button{settle(.collapsed)}label:{Image(systemName:"chevron.down").font(.system(size:14,weight:.semibold)).frame(width:44,height:30).contentShape(Rectangle())}.buttonStyle(.plain).accessibilityLabel("Collapse to map")}
-                    }
-                }.frame(height:28)
-                HStack(spacing:10){
-                    VStack(alignment:.leading,spacing:4){
-                        Text("HEX  "+displayed.id.uppercased()).font(.system(size:11,weight:.medium)).tracking(0.8).foregroundStyle(SkyColors.dim)
-                        HStack(spacing:6){
-                            Text(displayed.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.65).onLongPressGesture(perform:onFollow)
-                            if following{Button(action:onFollow){Image(systemName:"mappin").font(.system(size:22)).foregroundStyle(SkyColors.accent)}.buttonStyle(.plain).accessibilityLabel("Stop following")}
-                        }
-                        if let model{Text(model).font(.system(size:14)).foregroundStyle(SkyColors.dim).lineLimit(1)}
-                        HStack(spacing:5){Text(registration).font(.system(size:12,weight:.semibold));Text("·");Text(messageAge).font(.system(size:11)).monospacedDigit()}.foregroundStyle(SkyColors.dim).lineLimit(1).minimumScaleFactor(0.75)
-                        Text(route ?? "Route unavailable").font(.system(size:16,weight:.semibold)).foregroundStyle(route == nil ? SkyColors.dim:SkyColors.accent).lineLimit(1).accessibilityIdentifier("compact-aircraft-route").transaction{$0.animation=nil}
-                    }
-                    Spacer(minLength:0)
-                    if !expanded {
-                        ZStack {
-                            RoundedRectangle(cornerRadius:10).fill(SkyColors.card)
-                            if let u=photoURL(["thumbnail_url"]),let link=photoURL(["photo_link"]),let credit=string(displayedPhoto?["photographer"]){
-                                Link(destination:link){
-                                    SkyPhotoView(url:u).id(u)
-                                        .overlay(alignment:.bottomTrailing){Text("© "+credit).font(.system(size:8)).lineLimit(1).padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)}
-                                }.buttonStyle(.plain).accessibilityLabel("Aircraft photograph by "+credit)
-                            }else{Image(systemName:"photo").foregroundStyle(SkyColors.dim).accessibilityHidden(true)}
-                        }.frame(width:120,height:80).clipped()
-                         .clipShape(RoundedRectangle(cornerRadius:10))
-                         .accessibilityIdentifier("compact-aircraft-photo")
-                         .transaction{$0.animation=nil}
-                    }
-                }.frame(height:headerHeight,alignment:.center).padding(.horizontal,16)
-                GeometryReader{g in
-                    let unit=(g.size.width-16)/3.2
-                    HStack(spacing:8){
-                    SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground)).frame(width:unit*1.2)
-                    SkyTile(label:"V/S",value:SkyFormat.rate(SkyFormat.vertical(displayed))).frame(width:unit*1.1)
-                    SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed)).frame(width:unit*0.9)
-                    }
-                }.frame(height:60).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
-            }
-                .contentShape(Rectangle())
-                .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header").accessibilityValue(expanded ? "Expanded":"Collapsed")
-                .onTapGesture{settle(expanded ? .collapsed:.expanded)}
-                .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){settle(expanded ? .collapsed:.expanded)}
-                .highPriorityGesture(headerDrag)
-            Group {
-                ScrollView {
-                    LazyVStack(alignment:.leading,spacing:8){
-                        if displayedPhoto != nil,let url=photoURL(["large_url","thumbnail_url"]){
-                            if requested && expanded{
-                                SkyPhotoView(url:url,fallback:photoURL(["thumbnail_url"]),active:expanded).id(url)
-                                    .frame(maxWidth:.infinity).aspectRatio(1.5,contentMode:.fit).clipped().overlay(alignment:.bottomTrailing){
-                                        Text("© "+(string(displayedPhoto?["photographer"]) ?? "Unknown")+" · planespotters.net").font(.system(size:11)).foregroundStyle(.white).padding(8).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.55))
-                                    }.clipShape(RoundedRectangle(cornerRadius:12))
-                                     .accessibilityIdentifier("expanded-aircraft-photo").transaction{$0.animation=nil}
-                                if let link=photoURL(["photo_link"]){Link("View original photograph",destination:link).font(.caption)}
-                            }else if expanded{Button("Load aircraft photograph"){requested=true}.font(.subheadline).foregroundStyle(SkyColors.accent)}
-                        }
+                header(width:photoWidth)
+                if detailsMounted || expanded {
+                    detailScroll
+                        .scrollDisabled(!expanded)
+                        .accessibilityIdentifier(expanded ? "aircraft-expanded-body":"aircraft-collapsed-body")
+                        .accessibilityHidden(!expanded).allowsHitTesting(expanded)
+                        .transition(.identity)
+                }
+                Spacer(minLength:0)
+            }.frame(width:g.size.width,height:g.size.height,alignment:.top)
+                .foregroundStyle(SkyColors.text)
+                .background(SkyColors.bg)
+                .clipShape(UnevenRoundedRectangle(topLeadingRadius:30,topTrailingRadius:30,style:.continuous))
+                .offset(y:y)
+        }.clipped().ignoresSafeArea(.container,edges:.bottom)
+         .onAppear{withAnimation(panelAnimation){presented=true}}
+         .onChange(of:expanded){_,value in if value{detailsMounted=true}else if dragY==0{feed.setBusy(false)}}
+    }
+    private var detailScroll:some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:8){
                         SkyTileGrid(values:[
                             ("Model",model),("Country",SkyCountry.of(displayed.id)),("Registration",displayed.registration ?? string(displayedMetadata["registration"])),("Type",displayed.type ?? string(displayedMetadata["aircraft_type"])),("Squawk",s("squawk")),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(displayed.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
                         ])
-                        if let route{
-                            VStack(alignment:.leading,spacing:4){
-                                Text("ROUTE").font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim)
-                                Text(route).font(.system(size:16,weight:.semibold)).foregroundStyle(SkyColors.accent)
-                            }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
-                        }
+                        SkyTile(label:"Route",value:route).equatable()
                         if displayed.validHex{
                             HStack(spacing:8){
                                 action("Past flights","clock.arrow.circlepath",onHistory)
@@ -214,38 +257,34 @@ struct SkyAircraftPanel:View {
                         SkyDetailSection(title:"All ADS-B fields",open:false){
                             SkyTileGrid(values:displayed.raw.keys.sorted().map{($0,String(describing:displayed.raw[$0] ?? "–"))})
                         }
-                    }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
-                     .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
-                }.scrollDisabled(!expanded)
-                 .opacity(expanded || dragY < -bottomInset-4 ? 1:0)
-                 .accessibilityIdentifier(expanded ? "aircraft-expanded-body":"aircraft-collapsed-body").accessibilityHidden(!expanded).allowsHitTesting(expanded)
-            }
-            Spacer(minLength:0)
-        }.frame(width:g.size.width,height:g.size.height,alignment:.top)
-            .foregroundStyle(SkyColors.text)
-            .background(SkyColors.bg)
-            .clipShape(UnevenRoundedRectangle(topLeadingRadius:30,topTrailingRadius:30,style:.continuous))
-            .offset(y:y)
-        }.clipped().ignoresSafeArea(.container,edges:.bottom)
-         .onAppear{withAnimation(panelAnimation){presented=true}}
-    }
-    private func setScrolling(_ busy:Bool){
-        if busy && scrollSnapshot==nil{scrollSnapshot=SkyPanelSnapshot(aircraft:a,metadata:metadata,photo:photo)}
-        else if !busy && scrollSnapshot != nil{var t=Transaction();t.disablesAnimations=true;withTransaction(t){scrollSnapshot=nil}}
-    }
-    private var headerDrag:some Gesture {
-        DragGesture(minimumDistance:6,coordinateSpace:.global).onChanged{value in setDrag(value.translation.height)}.onEnded{value in
-            finishDrag(value.translation.height,predicted:value.predictedEndTranslation.height)
+            }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
+             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in feed.setBusy(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
         }
     }
-    private func setDrag(_ value:CGFloat){guard abs(dragY-value)>0.5 else{return};var t=Transaction();t.disablesAnimations=true;withTransaction(t){dragY=value}}
+    private var headerDrag:some Gesture {
+        DragGesture(minimumDistance:6,coordinateSpace:.global).onChanged{value in
+            feed.setBusy(true);setDrag(value.translation.height)
+        }.onEnded{value in finishDrag(value.translation.height,predicted:value.predictedEndTranslation.height)}
+    }
+    private func setDrag(_ value:CGFloat){
+        guard abs(dragY-value)>0.5 else{return}
+        var t=Transaction();t.disablesAnimations=true
+        withTransaction(t){if value < -12 && !expanded{detailsMounted=true};dragY=value}
+    }
     private func finishDrag(_ value:CGFloat,velocity:CGFloat){finishDrag(value,predicted:value+velocity*0.12)}
     private func finishDrag(_ value:CGFloat,predicted:CGFloat){settle(SkyPanelMotion.destination(expanded:expanded,translation:value,predicted:predicted))}
     private func settle(_ destination:SkyPanelMotion.Destination){
         switch destination{
-        case .expanded:withAnimation(panelAnimation){dragY=0;expanded=true}
-        case .collapsed:setScrolling(false);withAnimation(panelAnimation){dragY=0;expanded=false}
-        case .dismissed:setScrolling(false);withAnimation(panelAnimation){dragY=0;presented=false};onDismiss()
+        case .expanded:
+            detailsMounted=true
+            withAnimation(panelAnimation,completionCriteria:.logicallyComplete){dragY=0;expanded=true} completion:{feed.setBusy(false)}
+        case .collapsed:
+            withAnimation(panelAnimation,completionCriteria:.logicallyComplete){dragY=0;expanded=false} completion:{
+                if !expanded && dragY==0{detailsMounted=false;feed.setBusy(false)}
+            }
+        case .dismissed:
+            feed.setBusy(false)
+            onDismiss()
         }
     }
     private func action(_ title:String,_ icon:String,_ fn:@escaping()->Void)->some View {

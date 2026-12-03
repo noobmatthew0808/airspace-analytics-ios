@@ -119,9 +119,9 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:40,predicted:40),.collapsed)
     }
     func testCompactMessageAge(){
-        XCTAssertEqual(SkyFormat.messageAge(0.4),"Last msg 0.4 s ago")
-        XCTAssertEqual(SkyFormat.messageAge(65),"Last msg 1m 5s ago")
-        XCTAssertEqual(SkyFormat.messageAge(nil),"Last msg —")
+        XCTAssertEqual(SkyFormat.messageAge(0.4),"0.4s")
+        XCTAssertEqual(SkyFormat.messageAge(65),"65s")
+        XCTAssertEqual(SkyFormat.messageAge(nil),"—")
         XCTAssertEqual(SkyPanelMotion.destination(expanded:true,translation:80,predicted:100),.collapsed)
     }
     func testRouteWarmupCadence(){
@@ -140,6 +140,27 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(cache.get(base:"local",hex:"abc123",external:true,now:now)?.thumbnail,info.thumbnail)
         XCTAssertNil(cache.get(base:"local",hex:"abc123",external:false,now:now))
         XCTAssertNil(cache.get(base:"local",hex:"abc123",external:true,now:now.addingTimeInterval(1801)))
+    }
+    func testPhotoGrowsWithPanelProgress(){
+        let small=SkyPanelSizing.photoWidth(screen:393,progress:0)
+        let large=SkyPanelSizing.photoWidth(screen:393,progress:1)
+        XCTAssertGreaterThan(small,120)
+        XCTAssertGreaterThan(large,small)
+        XCTAssertEqual(SkyPanelSizing.photoWidth(screen:393,progress:0.5),(small+large)/2,accuracy:0.01)
+        XCTAssertEqual(SkyPanelSizing.progress(full:800,peek:250,offset:550),0)
+        XCTAssertEqual(SkyPanelSizing.progress(full:800,peek:250,offset:0),1)
+    }
+    func testPanelFeedHoldsPendingWhileScrolling(){
+        let a=Aircraft(["hex":"abc123","gs":100])!
+        let b=Aircraft(["hex":"abc123","gs":200])!
+        let feed=SkyPanelFeed()
+        feed.reset(.init(aircraft:a,metadata:[:],photo:nil))
+        feed.setBusy(true)
+        feed.submit(.init(aircraft:b,metadata:["route":"LHR – BOM"],photo:nil))
+        XCTAssertEqual(feed.snapshot?.aircraft.speed,100)
+        feed.setBusy(false)
+        XCTAssertEqual(feed.snapshot?.aircraft.speed,200)
+        XCTAssertEqual(feed.snapshot?.metadata["route"] as? String,"LHR – BOM")
     }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)

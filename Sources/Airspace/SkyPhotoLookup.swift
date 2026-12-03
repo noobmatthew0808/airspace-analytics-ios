@@ -44,7 +44,7 @@ actor SkyPhotoLookup {
         for path in paths {
         guard !Task.isCancelled,let url=URL(string:"https://api.planespotters.net/pub/photos/"+path) else{return nil}
         do{
-            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.4 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
+            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.5 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
             let (bytes,response)=try await session.data(for:request)
             guard !Task.isCancelled,(response as? HTTPURLResponse)?.statusCode==200,
                   let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{continue}
@@ -95,15 +95,16 @@ struct SkyPhotoView:View {
         }.task(id:url.absoluteString+"|"+String(active)){
             guard active else{return}
             failed=false
-            if let cached=SkyPhotoImages.shared.cachedImage(url){image=cached;return}
-            if let fallback,let cached=SkyPhotoImages.shared.cachedImage(fallback){image=cached}
+            if let cached=SkyPhotoImages.shared.cachedImage(url){setImage(cached);return}
+            if image==nil,let fallback,let cached=SkyPhotoImages.shared.cachedImage(fallback){setImage(cached)}
             let loaded=await SkyPhotoImages.shared.image(url)
             guard !Task.isCancelled else{return}
-            if let loaded{image=loaded;return}
-            if image==nil,let fallback,fallback != url{image=await SkyPhotoImages.shared.image(fallback)}
+            if let loaded{setImage(loaded);return}
+            if image==nil,let fallback,fallback != url{let loaded=await SkyPhotoImages.shared.image(fallback);if !Task.isCancelled{setImage(loaded)}}
             if !Task.isCancelled{failed=image==nil}
         }
     }
+    private func setImage(_ value:UIImage?){var t=Transaction();t.disablesAnimations=true;withTransaction(t){image=value}}
 }
 
 

@@ -16,9 +16,11 @@ final class MapJourneyTests:XCTestCase{
         let header=app.descendants(matching:.any).matching(identifier:"aircraft-header").firstMatch
         XCTAssertTrue(header.waitForExistence(timeout:10))
         XCTAssertTrue(app.staticTexts["BARO ALT"].exists)
+        XCTAssertTrue(app.staticTexts["REG"].exists)
+        XCTAssertTrue(app.staticTexts["SPEED"].exists)
         XCTAssertEqual(app.staticTexts["compact-aircraft-route"].label,"ARN – LGW")
         capture("02-aircraft-collapsed",app)
-        header.coordinate(withNormalizedOffset:CGVector(dx:0.3,dy:0.45)).tap()
+        header.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.10)).tap()
         let body=app.scrollViews["aircraft-expanded-body"].firstMatch
         XCTAssertTrue(body.waitForExistence(timeout:10),"Header tap must expand the same panel")
         XCTAssertTrue(app.staticTexts["REGISTRATION"].exists)
