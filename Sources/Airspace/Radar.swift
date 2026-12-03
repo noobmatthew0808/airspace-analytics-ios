@@ -263,24 +263,74 @@ struct RadarView: View {
                 }.padding(.horizontal,20).padding(.top,16).padding(.bottom,24)
             }.presentationDetents([.medium,.large]).presentationDragIndicator(.visible).presentationBackground(SkyColors.bg)
     }
-    var body:some View {
+    private func restoreFilters(){
+        filter=(try? JSONDecoder().decode(MapFilter.self,from:quickFilterData)) ?? MapFilter()
+        advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? []
+        updateAdvanced()
+        filterIndicator=filter.active || !advancedMatchers.isEmpty
+    }
+    private func saveFilter(_ value:MapFilter){
+        filterIndicator=value.active || !advancedMatchers.isEmpty
+        if let bytes=try? JSONEncoder().encode(value){quickFilterData=bytes}
+    }
+    private var filterLifecycle:some View {
         mapScene
-         .onChange(of:filterRequest){_,_ in showFilters=true}
-         .onChange(of:filter){_,value in filterIndicator=value.active || !advancedMatchers.isEmpty;if let bytes=try? JSONEncoder().encode(value){quickFilterData=bytes}}
-         .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .sheet(isPresented:$showFilters) { filterSheet
-        }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
-         .onAppear{filter=(try? JSONDecoder().decode(MapFilter.self,from:quickFilterData)) ?? MapFilter();advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced();filterIndicator=filter.active || !advancedMatchers.isEmpty}
-         .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
-         .sheet(isPresented:$showLayers) { layersSheet
-        }.sheet(isPresented:$showAlertPage) {if let a=alertAircraft {AircraftAlertEditor(base:analytics,aircraft:a)}}
-         .sheet(isPresented:$showPast) {HistoryView(base:analytics,receiver:base,initialQuery:active?.id ?? "")}
-         .task(id:selected ?? "") {metadata=[:];photo=nil;photoRequested=true;if let a=active,a.validHex,!fixture {async let m:Void=fetchMetadata(a);async let p:Void=fetchPhoto(a);_=await(m,p)}}
-         .task(id:base+"|"+String(describing:phase)+"|"+String(isActive)+"|"+String(advancedMatchers.count)+"|"+labelFields) {if phase == .active && isActive && !fixture {await pollRoutes()}}
-         .task(id:base+"|"+String(describing:phase)+"|"+String(isActive)) { if fixture{loadFixture()}else if phase == .active && isActive {shownSince=Date();await poll()} }
-         .task {while !Task.isCancelled {warningNow=Date();do{try await Task.sleep(for:.seconds(1))}catch{return}}}
-         .task(id:(selected ?? "")+"|"+String(isActive)) {if !fixture && isActive{if let id=selected,id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil {await loadTrace(id)}}}
-         .onChange(of:isActive){_,active in if !active{backfillTask?.cancel();backfillTask=nil}}
+            .onChange(of:filterRequest){_,_ in showFilters=true}
+            .onChange(of:filter){_,value in saveFilter(value)}
+            .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
+            .onAppear(perform:restoreFilters)
+            .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
+    }
+    private var filterPresentations:some View {
+        filterLifecycle
+            .sheet(isPresented:$showFilters){filterSheet}
+            .sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
+            .sheet(isPresented:$showLayers){layersSheet}
+    }
+    private var detailPresentations:some View {
+        filterPresentations
+            .sheet(isPresented:$showAlertPage){if let a=alertAircraft{AircraftAlertEditor(base:analytics,aircraft:a)}}
+            .sheet(isPresented:$showPast){HistoryView(base:analytics,receiver:base,initialQuery:active?.id ?? "")}
+    }
+    private var pollID:String{[base,String(describing:phase),String(isActive)].joined(separator:"|")}
+    private var routeID:String{[pollID,String(advancedMatchers.count),labelFields].joined(separator:"|")}
+    private var traceID:String{[selected ?? "",String(isActive)].joined(separator:"|")}
+    private func refreshSelection() async {
+        metadata=[:];photo=nil;photoRequested=true
+        guard let a=active,a.validHex,!fixture else{return}
+        await fetchMetadata(a)
+        if !Task.isCancelled{await fetchPhoto(a)}
+    }
+    private func runPoll() async {
+        if fixture{loadFixture();return}
+        guard phase == .active && isActive else{return}
+        shownSince=Date()
+        await poll()
+    }
+    private func runRoutes() async {
+        if phase == .active && isActive && !fixture{await pollRoutes()}
+    }
+    private func runTrace() async {
+        guard !fixture,isActive,let id=selected,id.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil else{return}
+        await loadTrace(id)
+    }
+    private func warningClock() async {
+        while !Task.isCancelled{
+            warningNow=Date()
+            do{try await Task.sleep(for:.seconds(1))}catch{return}
+        }
+    }
+    private var pollingView:some View {
+        detailPresentations
+            .task(id:pollID){await runPoll()}
+            .task(id:routeID){await runRoutes()}
+            .task{await warningClock()}
+    }
+    var body:some View {
+        pollingView
+            .task(id:selected ?? ""){await refreshSelection()}
+            .task(id:traceID){await runTrace()}
+            .onChange(of:isActive){_,active in if !active{backfillTask?.cancel();backfillTask=nil}}
     }
     private func enrich(_ raw:[String:Any])->[String:Any]{
         guard let id=string(raw["hex"])?.lowercased(),let meta=enriched[id] else{return raw}
