@@ -16,6 +16,7 @@ final class MapJourneyTests:XCTestCase{
         let header=app.descendants(matching:.any).matching(identifier:"aircraft-header").firstMatch
         XCTAssertTrue(header.waitForExistence(timeout:10))
         XCTAssertTrue(app.staticTexts["BARO ALT"].exists)
+        XCTAssertEqual(app.staticTexts["compact-aircraft-route"].label,"ARN – LGW")
         capture("02-aircraft-collapsed",app)
         header.coordinate(withNormalizedOffset:CGVector(dx:0.3,dy:0.45)).tap()
         let body=app.scrollViews["aircraft-expanded-body"].firstMatch

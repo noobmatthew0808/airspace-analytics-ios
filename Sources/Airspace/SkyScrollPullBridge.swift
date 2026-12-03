@@ -5,6 +5,7 @@ import UIKit
 // A single pull can scroll to the top and then move the entire panel.
 struct SkyScrollPullBridge:UIViewRepresentable {
     var enabled:Bool
+    var onActivity:(Bool)->Void
     var onPull:(CGFloat)->Void
     var onEnd:(CGFloat,CGFloat)->Void
     var onCancel:()->Void
@@ -29,6 +30,8 @@ struct SkyScrollPullBridge:UIViewRepresentable {
         private var startedAtTop=false
         private var originalBounces=true
         private var originalAlwaysBounce=false
+        private var busy=false
+        private var activityToken=0
         init(_ parent:SkyScrollPullBridge){self.parent=parent}
         func attach(_ v:UIView){
             var ancestor=v.superview
@@ -42,7 +45,21 @@ struct SkyScrollPullBridge:UIViewRepresentable {
                 ancestor=current.superview
             }
         }
+        private func beginActivity(){activityToken+=1;if !busy{busy=true;parent.onActivity(true)}}
+        private func endActivity(){
+            activityToken+=1
+            let token=activityToken
+            waitForIdle(token)
+        }
+        private func waitForIdle(_ token:Int){
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in
+                guard let self,self.activityToken==token else{return}
+                if let s=self.scroll,(s.isDragging || s.isDecelerating){self.waitForIdle(token)}
+                else if self.busy{self.busy=false;self.parent.onActivity(false)}
+            }
+        }
         func detach(){
+            activityToken+=1;busy=false
             if let s=scroll{s.panGestureRecognizer.removeTarget(self,action:#selector(pan(_:)));s.bounces=originalBounces;s.alwaysBounceVertical=originalAlwaysBounce}
             scroll=nil;origin=nil;distance=0
         }
@@ -52,7 +69,7 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             let velocity=gesture.velocity(in:s.window).y
             let atTop=s.contentOffset.y <= -s.adjustedContentInset.top+2
             switch gesture.state {
-            case .began:origin=nil;distance=0;startedAtTop=atTop;originalBounces=s.bounces
+            case .began:origin=nil;distance=0;startedAtTop=atTop;originalBounces=s.bounces;if parent.enabled{beginActivity()}
             case .changed:
                 guard parent.enabled else{return}
                 if origin==nil,atTop,translation>0,(startedAtTop || velocity>=0) {
@@ -66,8 +83,10 @@ struct SkyScrollPullBridge:UIViewRepresentable {
                     parent.onPull(distance)
                 }
             case .ended:
+                endActivity()
                 if origin != nil{let d=distance;origin=nil;distance=0;s.bounces=originalBounces;parent.onEnd(d,velocity)}
             case .cancelled,.failed:
+                endActivity()
                 if origin != nil{origin=nil;distance=0;s.bounces=originalBounces;parent.onCancel()}
             default:break
             }

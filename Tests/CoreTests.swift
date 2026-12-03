@@ -132,6 +132,15 @@ final class CoreTests:XCTestCase {
         XCTAssertFalse(SkyRouteWarmup.due(updated:now.addingTimeInterval(-31),hasRoute:true,attempted:nil,now:now))
         XCTAssertTrue(SkyRouteWarmup.due(updated:now.addingTimeInterval(-181),hasRoute:true,attempted:nil,now:now))
     }
+    func testPreparedPhotoCache(){
+        let now=Date(timeIntervalSince1970:1000)
+        let info=SkyPhotoInfo(thumbnail:"https://example.com/thumb.jpg",large:"https://example.com/large.jpg",link:"https://example.com/photo",photographer:"Test")
+        let cache=SkyPreparedPhotos()
+        cache.put(base:"local",hex:"abc123",external:true,info:info,now:now)
+        XCTAssertEqual(cache.get(base:"local",hex:"abc123",external:true,now:now)?.thumbnail,info.thumbnail)
+        XCTAssertNil(cache.get(base:"local",hex:"abc123",external:false,now:now))
+        XCTAssertNil(cache.get(base:"local",hex:"abc123",external:true,now:now.addingTimeInterval(1801)))
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

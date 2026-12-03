@@ -43,16 +43,16 @@ jobs:
           mkdir -p build/ipa/Payload
           ditto build/device/Build/Products/Release-iphoneos/AirspaceAnalytics.app build/ipa/Payload/AirspaceAnalytics.app
           cd build/ipa
-          /usr/bin/zip -qry AirspaceAnalytics-0.3.3-map.ipa Payload
-          unzip -tq AirspaceAnalytics-0.3.3-map.ipa
+          /usr/bin/zip -qry AirspaceAnalytics-0.3.4-map.ipa Payload
+          unzip -tq AirspaceAnalytics-0.3.4-map.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: AirspaceAnalytics-map-ipa
-          path: build/ipa/AirspaceAnalytics-0.3.3-map.ipa
+          path: build/ipa/AirspaceAnalytics-0.3.4-map.ipa
           if-no-files-found: error
       - name: Publish tested map milestone
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="ios-map-0.3.3-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.3-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.3 Map fluidity and route preload (build ${GITHUB_RUN_NUMBER})" --notes "Proactive batched route preloading, shared-geometry photo transition, detail tile rendering optimisations and lower navigation. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."
+          tag="ios-map-0.3.4-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.4-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.4 Map rendering and instant selection (build ${GITHUB_RUN_NUMBER})" --notes "Prioritised route warmup and bounded first-selection wait, synchronous photo cache, panel-owned image rendering and scroll snapshot isolation. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."

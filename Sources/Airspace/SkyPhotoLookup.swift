@@ -44,7 +44,7 @@ actor SkyPhotoLookup {
         for path in paths {
         guard !Task.isCancelled,let url=URL(string:"https://api.planespotters.net/pub/photos/"+path) else{return nil}
         do{
-            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.3 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
+            var request=URLRequest(url:url);request.setValue("AirspaceAnalytics/0.3.4 (+https://github.com/noobmatthew0808/airspace-analytics-ios)",forHTTPHeaderField:"User-Agent")
             let (bytes,response)=try await session.data(for:request)
             guard !Task.isCancelled,(response as? HTTPURLResponse)?.statusCode==200,
                   let json=try JSONSerialization.jsonObject(with:bytes) as? [String:Any] else{continue}
@@ -71,7 +71,7 @@ final class SkyPhotoImages {
             let (data,response)=try await session.data(from:url)
             guard !Task.isCancelled,(response as? HTTPURLResponse)?.statusCode==200,data.count<10*1024*1024,
                   let source=CGImageSourceCreateWithData(data as CFData,nil),
-                  let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:1000,kCGImageSourceCreateThumbnailWithTransform:true] as CFDictionary) else{return nil}
+                  let cg=CGImageSourceCreateThumbnailAtIndex(source,0,[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:1000,kCGImageSourceCreateThumbnailWithTransform:true,kCGImageSourceShouldCacheImmediately:true] as CFDictionary) else{return nil}
             let image=UIImage(cgImage:cg)
             cache.setObject(image,forKey:url as NSURL,cost:cg.bytesPerRow*cg.height)
             return image
@@ -140,5 +140,22 @@ actor SkyVisiblePhotoStore {
         guard let entry=entries[k],entry.expiry>Date() else{return true}
         guard let info=entry.info,let url=URL(string:info.thumbnail) else{return false}
         return SkyPhotoImages.shared.cachedImage(url)==nil
+    }
+}
+
+
+// Main-thread session cache of already prepared photo metadata. Selection can
+// consume this synchronously rather than wait for an actor hop and new layout.
+final class SkyPreparedPhotos {
+    private struct Entry {let info:SkyPhotoInfo;let date:Date}
+    private var entries:[String:Entry]=[:]
+    private func key(_ base:String,_ hex:String,_ external:Bool)->String{base+"|"+hex+"|"+String(external)}
+    func put(base:String,hex:String,external:Bool,info:SkyPhotoInfo,now:Date=Date()){
+        if entries.count>=256 {entries=entries.filter{now.timeIntervalSince($0.value.date)<1800};if entries.count>=256{entries.removeAll(keepingCapacity:true)}}
+        entries[key(base,hex,external)]=Entry(info:info,date:now)
+    }
+    func get(base:String,hex:String,external:Bool,now:Date=Date())->SkyPhotoInfo?{
+        guard let e=entries[key(base,hex,external)],now.timeIntervalSince(e.date)<1800 else{return nil}
+        return e.info
     }
 }
