@@ -310,6 +310,9 @@ struct RadarView: View {
         async let metadataTask:Void=fetchMetadata(a)
         async let photoTask:Void=fetchPhoto(a)
         _=await(metadataTask,photoTask)
+        if photoHex != a.id,!Task.isCancelled,selected==a.id,let reg=string(metadata["registration"]),reg != a.registration {
+            if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:reg,external:allowExternalPhotos),!Task.isCancelled,selected==a.id{photoHex=a.id;photo=info.fields}
+        }
     }
     private func runPoll() async {
         if fixture{loadFixture();return}
@@ -443,7 +446,7 @@ struct RadarView: View {
                 // Re-evaluate the viewport before every request; never launch a burst on a zoom.
                 for a in candidates {
                     if Task.isCancelled{return}
-                    if await SkyVisiblePhotoStore.shared.needsWarmup(base:analytics,hex:a.id,external:allowExternalPhotos) {
+                    if await SkyVisiblePhotoStore.shared.needsWarmup(base:analytics,hex:a.id,registration:a.registration,external:allowExternalPhotos) {
                         if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:a.registration,external:allowExternalPhotos),
                            !Task.isCancelled,let url=URL(string:info.thumbnail){_=await SkyPhotoImages.shared.image(url)}
                         break

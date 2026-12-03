@@ -36,8 +36,9 @@ actor SkyPhotoLookup {
     func lookup(_ hex:String,registration:String?=nil) async ->SkyPhotoInfo? {
         guard hex.range(of:"^[0-9a-f]{6}$",options:.regularExpression) != nil else{return nil}
         if let info=cached[hex]{return info}
-        if let time=unavailable[hex],Date().timeIntervalSince(time)<60{return nil}
         let reg=registration?.uppercased().trimmingCharacters(in:.whitespacesAndNewlines)
+        let missKey=hex+"|"+(reg ?? "")
+        if let time=unavailable[missKey],Date().timeIntervalSince(time)<60{return nil}
         var paths=["hex/"+hex]
         if let reg,reg.range(of:"^[A-Z0-9-]{2,16}$",options:.regularExpression) != nil{paths.append("reg/"+reg)}
         for path in paths {
@@ -50,7 +51,7 @@ actor SkyPhotoLookup {
             if let info=SkyPhotoInfo.parse(json){if cached.count>=256{cached.removeAll()};cached[hex]=info;return info}
         }catch{if Task.isCancelled{return nil}}
         }
-        if unavailable.count>=256{unavailable.removeAll()};unavailable[hex]=Date()
+        if unavailable.count>=256{unavailable.removeAll()};unavailable[missKey]=Date()
         return nil
     }
 }
@@ -80,6 +81,7 @@ final class SkyPhotoImages {
 struct SkyPhotoView:View {
     let url:URL
     var fallback:URL?=nil
+    var active=true
     @State private var image:UIImage?
     @State private var failed=false
     var body:some View{
@@ -90,7 +92,8 @@ struct SkyPhotoView:View {
                 else if failed{Image(systemName:"photo").foregroundStyle(SkyColors.dim)}
                 else{ProgressView().controlSize(.small)}
             }
-        }.task(id:url){
+        }.task(id:url.absoluteString+"|"+String(active)){
+            guard active else{return}
             failed=false
             if let cached=SkyPhotoImages.shared.cachedImage(url){image=cached;return}
             if let fallback,let cached=SkyPhotoImages.shared.cachedImage(fallback){image=cached}
@@ -111,9 +114,9 @@ actor SkyVisiblePhotoStore {
     private struct Entry {let info:SkyPhotoInfo?;let expiry:Date}
     private var entries:[String:Entry]=[:]
     private var inFlight:[String:Task<SkyPhotoInfo?,Never>]=[:]
-    private func key(_ base:String,_ hex:String,_ external:Bool)->String {base+"|"+hex+"|"+String(external)}
+    private func key(_ base:String,_ hex:String,_ registration:String?,_ external:Bool)->String {base+"|"+hex+"|"+(registration?.uppercased() ?? "")+"|"+String(external)}
     func prepare(base:String,hex:String,registration:String?,external:Bool) async ->SkyPhotoInfo? {
-        let k=key(base,hex,external)
+        let k=key(base,hex,registration,external)
         if let entry=entries[k],entry.expiry>Date(){return entry.info}
         if let task=inFlight[k]{return await task.value}
         let task=Task<SkyPhotoInfo?,Never>{
@@ -131,7 +134,7 @@ actor SkyVisiblePhotoStore {
         entries[k]=Entry(info:result,expiry:Date().addingTimeInterval(result==nil ? 60:1800))
         return result
     }
-    func needsWarmup(base:String,hex:String,external:Bool)->Bool {
+    func needsWarmup(base:String,hex:String,registration:String?,external:Bool)->Bool {
         let k=key(base,hex,external)
         if inFlight[k] != nil{return false}
         guard let entry=entries[k],entry.expiry>Date() else{return true}

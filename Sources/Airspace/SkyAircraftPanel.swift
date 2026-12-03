@@ -78,7 +78,6 @@ struct SkyAircraftPanel:View {
     let onAlert:()->Void
     @State private var dragY:CGFloat=0
     @State private var presented=false
-    @State private var scrollPulling=false
     private let headerHeight:CGFloat=116
     private let peekHeight:CGFloat=226
     private var panelAnimation:Animation {.spring(response:0.34,dampingFraction:0.92)}
@@ -103,7 +102,6 @@ struct SkyAircraftPanel:View {
     var body:some View {
         GeometryReader{g in
         let peek=peekHeight+bottomInset
-        let collapsed=max(0,g.size.height-peek)
         let y=presented ? SkyPanelMotion.offset(full:g.size.height,peek:peek,expanded:expanded,drag:dragY):g.size.height
         VStack(spacing:0){
             VStack(spacing:0){
@@ -127,7 +125,7 @@ struct SkyAircraftPanel:View {
                     Spacer(minLength:0)
                     if let u=photoURL(["thumbnail_url"]),let link=photoURL(["photo_link"]),let credit=string(photo?["photographer"]){
                         Link(destination:link){
-                            SkyPhotoView(url:u).frame(width:120,height:80).clipped()
+                            SkyPhotoView(url:u).id(u).frame(width:120,height:80).clipped()
                                 .overlay(alignment:.bottomTrailing){Text("© "+credit).font(.system(size:8)).lineLimit(1).padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)}
                                 .clipShape(RoundedRectangle(cornerRadius:10))
                         }.buttonStyle(.plain).accessibilityLabel("Aircraft photograph by "+credit).opacity(expanded ? 0:1).allowsHitTesting(!expanded).accessibilityHidden(expanded).transaction{$0.animation=nil}
@@ -152,7 +150,7 @@ struct SkyAircraftPanel:View {
                     VStack(alignment:.leading,spacing:8){
                         if photo != nil,let url=photoURL(["large_url","thumbnail_url"]){
                             if requested{
-                                SkyPhotoView(url:url,fallback:photoURL(["thumbnail_url"]))
+                                SkyPhotoView(url:url,fallback:photoURL(["thumbnail_url"]),active:expanded).id(url)
                                     .frame(maxWidth:.infinity).aspectRatio(1.5,contentMode:.fit).clipped().overlay(alignment:.bottomTrailing){
                                         Text("© "+(string(photo?["photographer"]) ?? "Unknown")+" · planespotters.net").font(.system(size:11)).foregroundStyle(.white).padding(8).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.55))
                                     }.clipShape(RoundedRectangle(cornerRadius:12))
@@ -195,7 +193,7 @@ struct SkyAircraftPanel:View {
                             SkyTileGrid(values:a.raw.keys.sorted().map{($0,String(describing:a.raw[$0] ?? "–"))})
                         }
                     }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
-                     .background(SkyScrollPullBridge(enabled:expanded,onPull:{distance in scrollPulling=true;setDrag(distance)},onEnd:{distance,velocity in scrollPulling=false;finishDrag(distance,velocity:velocity)},onCancel:{scrollPulling=false;settle(.expanded)}).frame(width:0,height:0))
+                     .background(SkyScrollPullBridge(enabled:expanded,onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
                 }.scrollDisabled(!expanded).accessibilityIdentifier("aircraft-expanded-body").accessibilityHidden(!expanded).allowsHitTesting(expanded)
             }
             Spacer(minLength:0)
