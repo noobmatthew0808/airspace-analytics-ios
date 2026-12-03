@@ -3,7 +3,7 @@ import MapKit
 
 // Layout port of upstream AircraftSheet.kt (GPL-3.0-or-later).
 enum SkyFormat {
-    static func integer(_ n:Double)->String {String(format:"%.0f",n).reversed().enumerated().map{($0.offset>0 && $0.offset%3==0 ? " ":"")+String($0.element)}.joined().reversed().description.replacingOccurrences(of:"- ",with:"-")}
+    static func integer(_ n:Double)->String {String(String(format:"%.0f",n).reversed().enumerated().map{($0.offset>0 && $0.offset%3==0 ? " ":"")+String($0.element)}.joined().reversed()).replacingOccurrences(of:"- ",with:"-")}
     static func feet(_ n:Double?)->String? {n.map{integer($0)+" ft"}}
     static func knots(_ n:Double?)->String? {n.map{String(format:"%.0f kt",$0)}}
     static func rate(_ n:Double?)->String? {n.map{($0>0 ? "+":$0<0 ? "−":"")+integer(abs($0))+" ft/min"}}
@@ -202,5 +202,38 @@ struct SkyAircraftMarker:View {
                 }
             }.contentShape(Rectangle()).onTapGesture(perform:tap).onLongPressGesture(perform:hold)
             .accessibilityLabel(aircraft.title+" "+aircraft.altitudeText)
+    }
+}
+
+struct SkyFilterChip:View{
+    let title:String
+    let selected:Bool
+    let action:()->Void
+    var body:some View{
+        Button(action:action){HStack(spacing:5){if selected{Image(systemName:"checkmark").font(.system(size:14))};Text(title).font(.system(size:14,weight:.medium)).lineLimit(1).minimumScaleFactor(0.7)}.padding(.horizontal,10).frame(height:32).foregroundStyle(SkyColors.text).background(selected ? SkyColors.selected:.clear,in:RoundedRectangle(cornerRadius:8)).overlay(RoundedRectangle(cornerRadius:8).stroke(selected ? Color.clear:SkyColors.dim.opacity(0.65),lineWidth:1))}.buttonStyle(.plain)
+    }
+}
+struct SkyAltitudeBand:View{
+    @Binding var low:Double
+    @Binding var high:Double
+    var body:some View{
+        GeometryReader{g in
+            let w=max(1,g.size.width-28)
+            let l=w*low/45000+14,h=w*high/45000+14
+            ZStack(alignment:.leading){
+                Capsule().fill(SkyColors.selected).frame(height:4).padding(.horizontal,14)
+                Capsule().fill(SkyColors.accent).frame(width:max(1,h-l),height:4).offset(x:l)
+                Circle().fill(SkyColors.accent).frame(width:20,height:20).position(x:l,y:18)
+                Circle().fill(SkyColors.accent).frame(width:20,height:20).position(x:h,y:18)
+            }.frame(height:36).contentShape(Rectangle()).gesture(DragGesture(minimumDistance:0).onChanged{v in
+                let value=(max(0,min(1,(v.location.x-14)/w))*45).rounded()*1000
+                let initial=(max(0,min(1,(v.startLocation.x-14)/w))*45).rounded()*1000
+                if abs(initial-low)<=abs(initial-high){low=min(high,value)}else{high=max(low,value)}
+            })
+        }.frame(height:36).accessibilityLabel("Altitude range")
+        HStack{
+            Button("Lower −"){low=max(0,low-1000)};Button("Lower +"){low=min(high,low+1000)};Spacer()
+            Button("Upper −"){high=max(low,high-1000)};Button("Upper +"){high=min(45000,high+1000)}
+        }.font(.caption2)
     }
 }

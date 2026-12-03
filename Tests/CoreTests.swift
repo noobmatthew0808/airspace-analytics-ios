@@ -74,6 +74,12 @@ final class CoreTests:XCTestCase {
             XCTAssertEqual(distance,100000,accuracy:700)
         }
     }
+    func testSkyDetailFormatting(){
+        XCTAssertEqual(SkyFormat.feet(36000),"36 000 ft")
+        XCTAssertEqual(SkyFormat.rate(-1200),"−1 200 ft/min")
+        XCTAssertEqual(SkyFormat.labelAltitude(Aircraft(["hex":"abc123","alt_baro":34700])!),"FL347")
+        XCTAssertEqual(SkyCountry.of("400001"),"United Kingdom")
+    }
     func testGroundColor() {
         let rgb=AltitudePalette.rgb(10000,ground:true);XCTAssertEqual(rgb.0,140/255.0,accuracy:0.001)
     }

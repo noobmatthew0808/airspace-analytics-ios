@@ -12,8 +12,8 @@ extension View {
     func skyCard()->some View {padding(14).frame(maxWidth:.infinity,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:16))}
 }
 enum Tab: String, CaseIterable {
-    case map="Map", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="More"
-    var icon:String {switch self {case .map:return "antenna.radiowaves.left.and.right";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "ellipsis"}}
+    case map="Map", filters="Filters", traffic="Traffic", live="Live", history="History", alerts="Alerts", more="Settings"
+    var icon:String {switch self {case .map:return "antenna.radiowaves.left.and.right";case .filters:return "line.3.horizontal.decrease";case .traffic:return "chart.bar.xaxis";case .live:return "waveform.path.ecg";case .history:return "clock.arrow.circlepath";case .alerts:return "bell";case .more:return "gearshape"}}
 }
 @main struct AirspaceApp: App {
     var body:some Scene {WindowGroup {RootView().preferredColorScheme(.dark).tint(SkyColors.accent)}}
@@ -25,24 +25,26 @@ struct RootView: View {
     @State private var morePage:DashboardPage?
     @State private var filterRequest=0
     @State private var filterIndicator=false
+    @State private var filterOpen=false
     @AppStorage("keepScreenOn") private var keepScreenOn=false
     private var navBar:some View {
         HStack(spacing:4) {
-            ForEach(Tab.allCases,id:\.self) {t in
+            ForEach([Tab.map,.filters,.traffic,.history,.alerts,.more],id:\.self) {t in
                 Button {
-                    if t == .map && tab == .map{filterRequest+=1;return}
+                    if t == .filters {tab = .map;filterRequest+=1;filterOpen=true;return}
+                    filterOpen=false
                     if tab==t && t == .more {morePage=nil};tab=t
                 } label:{
                     VStack(spacing:2) {
                         ZStack(alignment:.topTrailing) {
-                            Image(systemName:t == .map && tab == .map ? "line.3.horizontal.decrease":t.icon).font(.system(size:22))
-                            if t == .map && filterIndicator{Circle().fill(SkyColors.accent).frame(width:8,height:8).offset(x:3,y:-1)}
+                            Image(systemName:t.icon).font(.system(size:22))
+                            if t == .filters && filterIndicator{Circle().fill(SkyColors.accent).frame(width:8,height:8).offset(x:3,y:-1)}
                         }
-                        Text(t == .map && tab == .map ? "Filters":t.rawValue).font(.system(size:11,weight:.medium)).lineLimit(1)
+                        Text(t.rawValue).font(.system(size:11,weight:.medium)).lineLimit(1)
                     }.frame(maxWidth:.infinity).frame(height:52)
-                     .foregroundStyle(tab==t ? SkyColors.text : SkyColors.dim)
-                     .background(tab==t ? SkyColors.selected : .clear,in:Capsule())
-                }.buttonStyle(.plain).accessibilityAddTraits(tab==t ? .isSelected : [])
+                     .foregroundStyle((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.text : SkyColors.dim)
+                     .background((tab==t && !filterOpen || t == .filters && filterOpen) ? SkyColors.selected : .clear,in:Capsule())
+                }.buttonStyle(.plain).accessibilityAddTraits((tab==t && !filterOpen || t == .filters && filterOpen) ? .isSelected : [])
             }
         }.padding(6).background(SkyColors.card.opacity(0.92),in:Capsule()).overlay(Capsule().stroke(SkyColors.border.opacity(0.5),lineWidth:1))
          .padding(.horizontal,12).padding(.bottom,12)
@@ -50,12 +52,12 @@ struct RootView: View {
     var body:some View {
         Group {
             if tab == .map {
-                RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator)
+                RadarView(base:receiver,analytics:analytics,navigationBar:AnyView(navBar),filterRequest:$filterRequest,filterIndicator:$filterIndicator,showFilters:$filterOpen)
             } else {
                 VStack(spacing:0){
                     Group{
                         switch tab {
-                        case .map:EmptyView()
+                        case .map,.filters:EmptyView()
                         case .traffic:DashboardScreen(base:analytics,page:.traffic)
                         case .live:DashboardScreen(base:analytics,page:.live)
                         case .history:HistoryView(base:analytics,receiver:receiver)
@@ -93,7 +95,7 @@ struct SettingsView: View {
     @State private var checking=false
     var body:some View {
         VStack(spacing:0) {
-            ScreenHeader(title:"More")
+            ScreenHeader(title:"Settings")
             ScrollView {
                 VStack(alignment:.leading,spacing:12) {
                     VStack(alignment:.leading,spacing:12) {
@@ -121,7 +123,7 @@ struct SettingsView: View {
                         if checking {ProgressView()}
                         if !status.isEmpty {Text(status).font(.caption)}
                     }.skyCard()
-                    ForEach([DashboardPage.home,.flights,.settings,.database],id:\.self){page in
+                    ForEach([DashboardPage.home,.live,.flights,.settings,.database],id:\.self){page in
                         Button {openPage(page)} label:{HStack{Label(page.title,systemImage:page.icon);Spacer();Image(systemName:"chevron.right").foregroundStyle(SkyColors.dim)}.skyCard()}.buttonStyle(.plain)
                     }
                     Toggle("Keep screen on",isOn:$keepScreenOn).skyCard()

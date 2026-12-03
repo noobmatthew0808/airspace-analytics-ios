@@ -21,7 +21,7 @@ struct RadarView: View {
     @AppStorage("dimFiltered") private var dimFiltered=false
     @AppStorage("iconScale") private var iconScale=1.0
     @AppStorage("showGroundObjects") private var showGroundObjects=false
-    @State private var showFilters=false
+    @Binding var showFilters:Bool
     @AppStorage("mapStyle") private var mapStyle="Standard"
     @AppStorage("trailSeconds") private var trailSeconds=90.0
     @AppStorage("headingMinutes") private var headingMinutes=0
@@ -93,7 +93,7 @@ struct RadarView: View {
                         }
                     }
                 }
-            }.mapStyle(style)
+            }.mapStyle(style).ignoresSafeArea(edges:[.top,.bottom])
             VStack(spacing:8) {
                 ZStack(alignment:.topTrailing){
                     VStack(spacing:8) {
@@ -120,46 +120,61 @@ struct RadarView: View {
          .onChange(of:filter.active){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
          .onChange(of:advancedMatchers.count){_,_ in filterIndicator=filter.active || !advancedMatchers.isEmpty}
          .sheet(isPresented:$showFilters) {
-            NavigationStack {
-                Form {
-                    Section("Search") {TextField("Callsign, registration, hex, type",text:$filter.text).autocorrectionDisabled().textInputAutocapitalization(.characters)}
-                    Section("Aircraft kinds") {
-                        ForEach(AircraftKind.allCases,id:\.self) {kind in
-                            Toggle(kind.rawValue,isOn:Binding(get:{filter.kinds.contains(kind)},set:{on in if on {filter.kinds.insert(kind)} else {filter.kinds.remove(kind)}}))
+            ScrollView {
+                VStack(alignment:.leading,spacing:12){
+                    HStack{Text("Filters").font(.system(size:22,weight:.medium));Spacer();Button("Clear all"){filter=MapFilter();for i in advanced.indices{advanced[i].enabled=false};updateAdvanced()}.font(.system(size:14,weight:.medium))}
+                    HStack(spacing:12){
+                        Image(systemName:"magnifyingglass").foregroundStyle(SkyColors.dim)
+                        TextField("Callsign, registration, type or hex",text:$filter.text).autocorrectionDisabled().textInputAutocapitalization(.characters)
+                        if !filter.text.isEmpty{Button{filter.text=""}label:{Image(systemName:"xmark").foregroundStyle(SkyColors.dim)}}
+                    }.padding(12).overlay(RoundedRectangle(cornerRadius:6).stroke(SkyColors.dim,lineWidth:1))
+                    if !filter.text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty{
+                        let hits=positioned.filter{$0.matches(filter.text)}
+                        if hits.isEmpty{Text("No aircraft on the map match").foregroundStyle(SkyColors.dim).font(.subheadline)}
+                        ForEach(Array(hits.prefix(12))){a in
+                            Button{showFilters=false;select(a,false);if let c=coord(a){recenter(c)}}label:{
+                                HStack(spacing:12){
+                                    Image(systemName:"airplane").foregroundStyle(SkyColors.accent)
+                                    VStack(alignment:.leading){Text(a.title).font(.system(size:16,weight:.semibold));Text([a.registration,a.type,a.id.uppercased()].compactMap{$0}.joined(separator:" · ")).font(.caption).foregroundStyle(SkyColors.dim)}
+                                    Spacer();Text(a.altitudeText).font(.subheadline)
+                                }.padding(.vertical,6)
+                            }.buttonStyle(.plain)
                         }
                     }
-                    Section("Flags") {
-                        ForEach(AircraftFlag.allCases,id:\.self) {flag in
-                            Toggle(flag.rawValue,isOn:Binding(get:{filter.flags.contains(flag)},set:{on in if on {filter.flags.insert(flag)} else {filter.flags.remove(flag)}}))
+                    HStack{Text("Saved filters").font(.system(size:14,weight:.medium));Spacer();Button("New"){showFilters=false;showAdvanced=true}}
+                    if advanced.isEmpty{Text("Build your own filters using aircraft fields and geographic areas.").font(.caption).foregroundStyle(SkyColors.dim)}
+                    ForEach($advanced){$item in
+                        HStack{Button{showFilters=false;showAdvanced=true}label:{Text(item.name).foregroundStyle(SkyColors.text)};Spacer();Toggle("",isOn:$item.enabled).labelsHidden().onChange(of:item.enabled){_,_ in updateAdvanced()}}
+                    }
+                    Text("Aircraft").font(.system(size:14,weight:.medium)).padding(.top,4)
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:100),spacing:8)],alignment:.leading,spacing:8){
+                        ForEach(AircraftKind.allCases,id:\.self){k in
+                            SkyFilterChip(title:k.rawValue,selected:filter.kinds.contains(k)){if filter.kinds.contains(k){filter.kinds.remove(k)}else{filter.kinds.insert(k)}}
                         }
                     }
-                    Section("Altitude") {
-                        Text("Minimum: \(Int(filter.minFt)) ft")
-                        Slider(value:$filter.minFt,in:0...45000,step:1000).onChange(of:filter.minFt){_,v in if v>filter.maxFt {filter.maxFt=v}}
-                        Text(filter.maxFt>=45000 ? "Maximum: any" : "Maximum: \(Int(filter.maxFt)) ft")
-                        Slider(value:$filter.maxFt,in:0...45000,step:1000).onChange(of:filter.maxFt){_,v in if v<filter.minFt {filter.minFt=v}}
-                    }
-                    Section("Map appearance") {
+                    Text("Flags").font(.system(size:14,weight:.medium)).padding(.top,4)
+                    HStack(spacing:8){ForEach(AircraftFlag.allCases,id:\.self){f in SkyFilterChip(title:f.rawValue,selected:filter.flags.contains(f)){if filter.flags.contains(f){filter.flags.remove(f)}else{filter.flags.insert(f)}}}}
+                    Text("Altitude").font(.system(size:14,weight:.medium))
+                    HStack{Text("\(Int(filter.minFt)) ft");Spacer();Text(filter.maxFt>=45000 ? "Any altitude":"\(Int(filter.maxFt)) ft")}.font(.subheadline).foregroundStyle(SkyColors.dim)
+                    SkyAltitudeBand(low:$filter.minFt,high:$filter.maxFt)
+                    Text("Several chips in one group show any of them; the groups, altitude, search and saved filters must all match.").font(.caption).foregroundStyle(SkyColors.dim)
+                    DisclosureGroup("Map appearance"){
                         Toggle("Dim other aircraft",isOn:$dimFiltered)
                         Toggle("Show non-aircraft",isOn:$showGroundObjects)
-                    Toggle("Receiver range rings",isOn:$showReceiverRings)
+                        Toggle("Receiver range rings",isOn:$showReceiverRings)
                         Toggle("Aircraft labels",isOn:$labels)
                         Text("Icon size: \(Int(iconScale*100))%")
                         Slider(value:$iconScale,in:0.5...1.5,step:0.1)
                     }
-                    Section("Saved quick filters") {
-                        ForEach(presets) {p in
-                            Button {filter=p.filter} label:{HStack{Text(p.name);Spacer();Image(systemName:"arrow.turn.down.left")}}
-                        }.onDelete {indices in var list=presets;list.remove(atOffsets:indices);setPresets(list)}
+                    DisclosureGroup("Quick presets"){
+                        ForEach(presets){p in HStack{Button(p.name){filter=p.filter};Spacer();Button(role:.destructive){setPresets(presets.filter{$0.id != p.id})}label:{Image(systemName:"trash")}}}
                         TextField("Filter name",text:$presetName)
-                        Button("Save current filter"){let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines);guard !name.isEmpty else{return};setPresets(presets+[NamedQuickFilter(name:name,filter:filter)]);presetName=""}.disabled(presetName.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                        Button("Save current filter"){let name=presetName.trimmingCharacters(in:.whitespacesAndNewlines);if !name.isEmpty{setPresets(presets+[NamedQuickFilter(name:name,filter:filter)]);presetName=""}}
                     }
-                    Button("Advanced rule filters"){showFilters=false;showAdvanced=true}
-                    Button("Reset quick filters"){filter=MapFilter()}
-                }.navigationTitle("Map filters").toolbar {ToolbarItem(placement:.confirmationAction){Button("Done"){showFilters=false}}}
-            }.presentationDetents([.medium,.large])
+                }.padding(.horizontal,20).padding(.top,18).padding(.bottom,24)
+            }.presentationDetents([.large]).presentationDragIndicator(.visible).presentationBackground(SkyColors.bg)
         }.sheet(isPresented:$showAdvanced){AdvancedFilterEditor(saved:$advanced)}
-         .onAppear{advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced()}
+         .onAppear{advanced=(try? JSONDecoder().decode([SavedAdvancedFilter].self,from:advancedData)) ?? [];updateAdvanced();filterIndicator=filter.active || !advancedMatchers.isEmpty}
          .onChange(of:showAdvanced){_,open in if !open{updateAdvanced()}}
          .sheet(isPresented:$showLayers) {
             NavigationStack {
@@ -193,14 +208,14 @@ struct RadarView: View {
         if f.contains("callsign"){parts.append(a.title)}
         if f.contains("registration"),let r=a.registration,r != a.title{parts.append(r)}
         if f.contains("type"),let t=a.type{parts.append(t)}
-        if f.contains("route"),let display=routeCache[routeKey(a)]?.display{parts.append(display)}
         let identity=parts.joined(separator:" ")
+        let route=f.contains("route") ? routeCache[routeKey(a)]?.display?.replacingOccurrences(of:" – ",with:"-") ?? "":""
         parts=[]
         if f.contains("altitude"),let alt=SkyFormat.labelAltitude(a){parts.append(alt)}
         if f.contains("speed"),let speed=a.speed{parts.append("\(Int(speed))kt")}
         if f.contains("vertical_rate"),let rate=number(a.raw["baro_rate"]) ?? number(a.raw["geom_rate"]),abs(rate)>=200{parts.append(rate>0 ? "↑":"↓")}
         if f.contains("squawk"),let squawk=string(a.raw["squawk"]){parts.append(squawk)}
-        return [identity,parts.joined(separator:" ")].filter{!$0.isEmpty}.joined(separator:"\n")
+        return [identity,route,parts.joined(separator:" ")].filter{!$0.isEmpty}.joined(separator:"\n")
     }
     private func routeKey(_ a:Aircraft)->String {a.id+"|"+(a.callsign ?? "")}
     private func pollRoutes() async {
