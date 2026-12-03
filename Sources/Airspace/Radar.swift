@@ -15,7 +15,8 @@ struct RadarView: View {
     @State private var backfillTask:Task<Void,Never>?
     @State private var enriched:[String:[String:Any]]=[:]
     @State private var photoHex:String?
-    @State private var panelFeed=SkyPanelFeed()
+    @State private var markerTapSerial=0
+    @State private var lastMarkerTap=Date.distantPast
     @State private var priorityRouteKey:String?
     @State private var preparedPhotos=SkyPreparedPhotos()
     @AppStorage("prefetchVisibleAircraftPhotos") private var prefetchPhotos=true
@@ -127,7 +128,7 @@ struct RadarView: View {
                 ForEach(drawn) { a in
                     if let c=coord(a) {
                         Annotation("",coordinate:c,anchor:.center) {
-                            SkyAircraftMarker(aircraft:a,scale:iconScale,mapHeading:cameraHeading,matched:matched.contains(a.id)||a.id==selected,selected:a.id==selected,label:labelText[a.id] ?? "",tap:{select(a,false)},hold:{select(a,true)})
+                            SkyAircraftMarker(aircraft:a,scale:iconScale,mapHeading:cameraHeading,matched:matched.contains(a.id)||a.id==selected,selected:a.id==selected,label:labelText[a.id] ?? "",tap:{markerTapped(a,false)},hold:{markerTapped(a,true)})
                         }
                     }
                 }
@@ -155,10 +156,24 @@ struct RadarView: View {
         guard camera.positionedByUser,following,let a=active,let c=coord(a),let p=proxy.convert(c,to:.local),let m=proxy.convert(context.region.center,to:.local) else{return}
         if hypot(p.x-m.x,p.y-m.y)>48{following=false}
     }
+    private func markerTapped(_ a:Aircraft,_ follow:Bool){
+        markerTapSerial+=1
+        lastMarkerTap=Date()
+        select(planes.first{$0.id==a.id} ?? a,follow)
+    }
     private func mapTapped(_ point:CGPoint,proxy:MapProxy){
+        guard Date().timeIntervalSince(lastMarkerTap)>0.25 else{return}
         var closest:Aircraft?;var distance:CGFloat=22
         for a in visible {guard let c=coord(a),let p=proxy.convert(c,to:.local)else{continue};let d=hypot(p.x-point.x,p.y-point.y);if d<distance{distance=d;closest=a}}
-        if let hit=closest{if selected != hit.id{select(hit,false)}}else{dismissAircraft()}
+        if let hit=closest{if selected != hit.id{select(hit,false)}}else if selected != nil{
+            let serial=markerTapSerial
+            let previous=selected
+            Task { @MainActor in
+                try? await Task.sleep(for:.milliseconds(120))
+                guard markerTapSerial==serial,selected==previous,Date().timeIntervalSince(lastMarkerTap)>0.25 else{return}
+                dismissAircraft()
+            }
+        }
     }
     private var mapChrome:some View {
             VStack(spacing:8) {
@@ -181,13 +196,13 @@ struct RadarView: View {
     @ViewBuilder private var aircraftOverlay:some View {
             if let a=active {
                 VStack(spacing:0){
-                    SkyAircraftPanel(a:a,feed:panelFeed,receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).equatable().id(a.id)
+                    SkyAircraftPanel(a:a,metadata:metadata,photo:photoHex==a.id ? photo:nil,route:routeFor(a),receiver:receiver,expanded:$expanded,requested:$photoRequested,following:following,onFollow:{following.toggle();if following,let c=coord(a){followPosition(c)}},onDismiss:{dismissAircraft()},onHistory:{let hex=a.id;dismissAircraft();onHistory(hex)},onAlert:{alertAircraft=a;expanded=false;showAlertPage=true}).id(a.id)
                 }.transition(.identity).zIndex(3).ignoresSafeArea(.container,edges:.bottom)
             }
     }
     private var mapScene:some View {
         ZStack(alignment:.top){
-            SkyMapRenderGate(frozen:expanded,content:AnyView(mapSurface.transaction{$0.animation=nil})).equatable()
+            mapSurface.transaction{$0.animation=nil}.allowsHitTesting(!expanded)
             mapChrome
             aircraftOverlay
         }
@@ -323,7 +338,7 @@ struct RadarView: View {
         async let photoTask:Void=fetchPhoto(a)
         _=await(metadataTask,photoTask)
         if photoHex != a.id,!Task.isCancelled,selected==a.id,let reg=string(metadata["registration"]),reg != a.registration {
-            if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:reg,external:allowExternalPhotos),!Task.isCancelled,selected==a.id{photoHex=a.id;photo=info.fields;preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info);syncPanel()}
+            if let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:reg,external:allowExternalPhotos),!Task.isCancelled,selected==a.id{photoHex=a.id;photo=info.fields;preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info)}
         }
     }
     private func runPoll() async {
@@ -405,13 +420,14 @@ struct RadarView: View {
         guard let region=cameraRegion else{return [:]}
         return SkyLabelLayout.place(candidates,region:region,heading:cameraHeading,size:size)
     }
+    private func routeFor(_ a:Aircraft)->String? {routeCache[routeKey(a)]?.display}
     private func mapLabel(_ a:Aircraft,fields f:Set<String>)->String {
         var parts:[String]=[]
         if f.contains("callsign"){parts.append(a.title)}
         if f.contains("registration"),let r=a.registration,r != a.title{parts.append(r)}
         if f.contains("type"),let t=a.type{parts.append(t)}
         let identity=parts.joined(separator:" ")
-        let route=f.contains("route") ? routeCache[routeKey(a)]?.display?.replacingOccurrences(of:" – ",with:"-") ?? "":""
+        let route=f.contains("route") ? routeFor(a)?.replacingOccurrences(of:" – ",with:"-") ?? "":""
         parts=[]
         if f.contains("altitude"),let alt=SkyFormat.labelAltitude(a){parts.append(alt)}
         if f.contains("speed"),let speed=a.speed{parts.append("\(Int(speed))kt")}
@@ -442,7 +458,7 @@ struct RadarView: View {
         if let current=active,routeKey(current)==key {
             var next=metadata
             for (field,value) in selectionMetadata(current){next[field]=value}
-            if !NSDictionary(dictionary:next).isEqual(NSDictionary(dictionary:metadata)){metadata=next;syncPanel()}
+            if !NSDictionary(dictionary:next).isEqual(NSDictionary(dictionary:metadata)){metadata=next}
         }
     }
     private func pollRoutes() async {
@@ -484,7 +500,7 @@ struct RadarView: View {
     private func fetchPhoto(_ a:Aircraft) async {
         let info=await SkyVisiblePhotoStore.shared.prepare(base:analytics,hex:a.id,registration:a.registration,external:allowExternalPhotos)
         guard !Task.isCancelled,selected==a.id else{return}
-        if let info {preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info);photoHex=a.id;photo=info.fields;syncPanel()}
+        if let info {preparedPhotos.put(base:analytics,hex:a.id,external:allowExternalPhotos,info:info);photoHex=a.id;photo=info.fields}
     }
     private func warmVisiblePhotos() async {
         guard isActive,phase == .active,!fixture,prefetchPhotos else{return}
@@ -538,7 +554,7 @@ struct RadarView: View {
                let current=active,routeKey(current)==key,let historic=details["aircraft"] as? [String:Any]{
                 var merged=metadata
                 for (k,v) in historic where k != "route" && string(merged[k])==nil{merged[k]=v}
-                if !NSDictionary(dictionary:merged).isEqual(NSDictionary(dictionary:metadata)){metadata=merged;syncPanel()}
+                if !NSDictionary(dictionary:merged).isEqual(NSDictionary(dictionary:metadata)){metadata=merged}
                 var identity=enriched[a.id] ?? [:]
                 for (k,v) in historic where k != "route" && string(identity[k])==nil{identity[k]=v}
                 enriched[a.id]=identity
@@ -553,21 +569,13 @@ struct RadarView: View {
                !Task.isCancelled,let row=(j["aircraft"] as? [String:[String:Any]])?[code]{acceptDetails(row,for:a,at:Date())}
         }
     }
-    private func syncPanel(){
-        guard let a=active else{return}
-        var details=metadata
-        details.removeValue(forKey:"route")
-        if let route=routeCache[routeKey(a)]?.display{details["route"]=route}
-        panelFeed.submit(.init(aircraft:a,metadata:details,photo:photoHex==a.id ? photo:nil))
-    }
-    private func dismissAircraft(){selected=nil;expanded=false;following=false;trace=[];photo=nil;photoHex=nil;metadata=[:];panelFeed.clear()}
+    private func dismissAircraft(){selected=nil;expanded=false;following=false;trace=[];photo=nil;photoHex=nil;metadata=[:]}
     private func select(_ a:Aircraft,_ follow:Bool) {
         if selected != a.id {
             expanded=false;trace=liveTrails[a.id] ?? [];metadata=selectionMetadata(a)
             if let ready=preparedPhotos.get(base:analytics,hex:a.id,external:allowExternalPhotos){photo=ready.fields;photoHex=a.id}
             else{photo=nil;photoHex=nil}
             photoRequested=true
-            panelFeed.reset(.init(aircraft:a,metadata:metadata,photo:photo))
             selected=a.id
         }
         following=follow
@@ -608,7 +616,6 @@ struct RadarView: View {
                     let t=now-(number(a.raw["seen_pos"]) ?? 0)
                     if trace.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true{trace.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
                     if following && !expanded{followPosition(.init(latitude:lat,longitude:lon))}
-                    syncPanel()
                 }else if selected != nil{dismissAircraft()}
             } catch {if Task.isCancelled{return};self.error="Receiver unavailable · \(error.localizedDescription)"}
             do {try await Task.sleep(for:.seconds(error == nil ? delay : max(5,delay)))} catch {return}
@@ -628,11 +635,3 @@ struct RadarView: View {
 }
 
 
-// Do not rebuild MapKit annotations and trail geometry under an expanded sheet.
-// Keep the actual map mounted (and its camera intact) while the receiver continues polling.
-private struct SkyMapRenderGate:View,Equatable {
-    let frozen:Bool
-    let content:AnyView
-    static func ==(lhs:Self,rhs:Self)->Bool{lhs.frozen && rhs.frozen}
-    var body:some View{content}
-}

@@ -20,7 +20,7 @@ final class MapJourneyTests:XCTestCase{
         XCTAssertTrue(app.staticTexts["SPEED"].exists)
         XCTAssertEqual(app.staticTexts["compact-aircraft-route"].label,"ARN – LGW")
         capture("02-aircraft-collapsed",app)
-        header.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.10)).tap()
+        header.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.06)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.22)))
         let body=app.scrollViews["aircraft-expanded-body"].firstMatch
         XCTAssertTrue(body.waitForExistence(timeout:10),"Header tap must expand the same panel")
         XCTAssertTrue(app.staticTexts["REGISTRATION"].exists)
@@ -45,5 +45,16 @@ final class MapJourneyTests:XCTestCase{
         waitForExpectations(timeout:10)
         XCTAssertTrue(header.exists)
         capture("05-scroll-pull-collapsed",app)
+        let second=app.descendants(matching:.any).matching(identifier:"plane-400001").firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout:10))
+        second.tap()
+        let secondRoute=app.staticTexts["compact-aircraft-route"]
+        let correct=NSPredicate(format:"label == %@", "ARN – LHR")
+        expectation(for:correct,evaluatedWith:secondRoute)
+        waitForExpectations(timeout:5)
+        XCTAssertTrue(app.staticTexts["BAW783C"].exists)
+        capture("06-second-aircraft",app)
+        header.coordinate(withNormalizedOffset:CGVector(dx:0.25,dy:0.18)).tap()
+        XCTAssertTrue(body.waitForExistence(timeout:10),"Header tap must expand after switching aircraft")
     }
 }

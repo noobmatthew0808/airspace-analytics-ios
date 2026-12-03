@@ -104,9 +104,11 @@ struct SkyDetailSection<Content:View>:View {
         }
     }
 }
-struct SkyAircraftPanel:View,Equatable {
+struct SkyAircraftPanel:View {
     let a:Aircraft
-    @ObservedObject var feed:SkyPanelFeed
+    let metadata:[String:Any]
+    let photo:[String:Any]?
+    let route:String?
     let receiver:CLLocationCoordinate2D?
     @Binding var expanded:Bool
     @Binding var requested:Bool
@@ -115,23 +117,18 @@ struct SkyAircraftPanel:View,Equatable {
     let onDismiss:()->Void
     let onHistory:()->Void
     let onAlert:()->Void
-    static func ==(lhs:Self,rhs:Self)->Bool {
-        lhs.a.id==rhs.a.id && lhs.feed === rhs.feed && lhs.following==rhs.following &&
-        lhs.receiver?.latitude==rhs.receiver?.latitude && lhs.receiver?.longitude==rhs.receiver?.longitude
-    }
     @State private var dragY:CGFloat=0
-    @State private var presented=false
+    @State private var scrollSnapshot:SkyPanelSnapshot?
     @State private var detailsMounted=false
     private var panelAnimation:Animation {.spring(response:0.30,dampingFraction:0.93)}
     private var bottomInset:CGFloat {
         UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first(where:{$0.isKeyWindow})?.safeAreaInsets.bottom ?? 0
     }
-    private var displayed:Aircraft{feed.snapshot?.aircraft ?? a}
-    private var displayedMetadata:[String:Any]{feed.snapshot?.metadata ?? [:]}
-    private var displayedPhoto:[String:Any]?{feed.snapshot?.photo}
+    private var displayed:Aircraft{scrollSnapshot?.aircraft ?? a}
+    private var displayedMetadata:[String:Any]{scrollSnapshot?.metadata ?? metadata}
+    private var displayedPhoto:[String:Any]?{if let snapshot=scrollSnapshot{return snapshot.photo};return photo}
     private func n(_ key:String)->Double?{number(displayed.raw[key])}
     private func s(_ key:String)->String?{string(displayed.raw[key])}
-    private var route:String?{string(displayedMetadata["route"])}
     private var registration:String{displayed.registration ?? string(displayedMetadata["registration"]) ?? "—"}
     private var messageAge:String{SkyFormat.messageAge(n("seen"))}
     private var model:String?{s("desc") ?? string(displayedMetadata["aircraft_type_desc"]) ?? string(displayedMetadata["description"]) ?? displayed.type}
@@ -148,14 +145,13 @@ struct SkyAircraftPanel:View,Equatable {
         VStack(spacing:5){
             ZStack{
                 RoundedRectangle(cornerRadius:12).fill(SkyColors.card)
-                if let thumb=photoURL(["thumbnail_url"]),let link=photoURL(["photo_link"]),let credit=string(displayedPhoto?["photographer"]){
-                    Link(destination:link){
+                if let thumb=photoURL(["thumbnail_url"]),let credit=string(displayedPhoto?["photographer"]){
                         SkyPhotoView(url:expanded ? (photoURL(["large_url"]) ?? thumb):thumb,fallback:thumb)
                             .overlay(alignment:.bottomTrailing){
                                 Text("© "+credit+" · planespotters.net").font(.system(size:8)).lineLimit(1)
                                     .padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)
                             }
-                    }.buttonStyle(.plain).accessibilityLabel("Aircraft photograph by "+credit)
+                    .accessibilityLabel("Aircraft photograph by "+credit)
                 }else{Image(systemName:"photo").foregroundStyle(SkyColors.dim).accessibilityHidden(true)}
             }.frame(width:width,height:width/1.5).clipped().clipShape(RoundedRectangle(cornerRadius:12))
             HStack(spacing:4){
@@ -176,7 +172,7 @@ struct SkyAircraftPanel:View,Equatable {
             HStack(alignment:.top,spacing:10){
                 VStack(alignment:.leading,spacing:6){
                     HStack(spacing:4){
-                        Text(displayed.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.60).onLongPressGesture(perform:onFollow)
+                        Text(displayed.title).font(.system(size:28,weight:.bold)).lineLimit(1).minimumScaleFactor(0.60)
                         if following{Button(action:onFollow){Image(systemName:"mappin").foregroundStyle(SkyColors.accent)}.buttonStyle(.plain).accessibilityLabel("Stop following")}
                     }
                     if let model{Text(model).font(.system(size:13)).foregroundStyle(SkyColors.dim).lineLimit(2)}
@@ -196,17 +192,17 @@ struct SkyAircraftPanel:View,Equatable {
             .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header").accessibilityValue(expanded ? "Expanded":"Collapsed")
             .onTapGesture{settle(expanded ? .collapsed:.expanded)}
             .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){settle(expanded ? .collapsed:.expanded)}
-            .highPriorityGesture(headerDrag)
+            .simultaneousGesture(headerDrag)
     }
     var body:some View {
         GeometryReader{g in
             let small=SkyPanelSizing.compactWidth(screen:g.size.width)
             let peek=28+SkyPanelSizing.headerHeight(photoWidth:small)+72+22+bottomInset
-            let y=presented ? SkyPanelMotion.offset(full:g.size.height,peek:peek,expanded:expanded,drag:dragY):g.size.height
-            let progress=SkyPanelSizing.progress(full:g.size.height,peek:peek,offset:y)
-            let photoWidth=SkyPanelSizing.photoWidth(screen:g.size.width,progress:progress)
+            let height=max(0,min(g.size.height,(expanded ? g.size.height:peek)-dragY))
+            let progress=SkyPanelSizing.progress(full:g.size.height,peek:peek,offset:g.size.height-height)
+            let width=SkyPanelSizing.photoWidth(screen:g.size.width,progress:progress)
             VStack(spacing:0){
-                header(width:photoWidth)
+                header(width:width)
                 if detailsMounted || expanded {
                     detailScroll
                         .scrollDisabled(!expanded)
@@ -215,14 +211,17 @@ struct SkyAircraftPanel:View,Equatable {
                         .transition(.identity)
                 }
                 Spacer(minLength:0)
-            }.frame(width:g.size.width,height:g.size.height,alignment:.top)
-                .foregroundStyle(SkyColors.text)
-                .background(SkyColors.bg)
-                .clipShape(UnevenRoundedRectangle(topLeadingRadius:30,topTrailingRadius:30,style:.continuous))
-                .offset(y:y)
-        }.clipped().ignoresSafeArea(.container,edges:.bottom)
-         .onAppear{withAnimation(panelAnimation){presented=true}}
-         .onChange(of:expanded){_,value in if value{detailsMounted=true}else if dragY==0{feed.setBusy(false)}}
+            }
+            .frame(width:g.size.width,height:height,alignment:.top)
+            .foregroundStyle(SkyColors.text)
+            .background(SkyColors.bg)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius:30,topTrailingRadius:30,style:.continuous))
+            .contentShape(Rectangle())
+            .frame(maxHeight:.infinity,alignment:.bottom)
+        }.ignoresSafeArea(.container,edges:.bottom)
+         .onChange(of:expanded){_,value in
+             if value{detailsMounted=true}else if dragY==0{setScrolling(false)}
+         }
     }
     private var detailScroll:some View {
         ScrollView {
@@ -231,6 +230,8 @@ struct SkyAircraftPanel:View,Equatable {
                             ("Model",model),("Country",SkyCountry.of(displayed.id)),("Registration",displayed.registration ?? string(displayedMetadata["registration"])),("Type",displayed.type ?? string(displayedMetadata["aircraft_type"])),("Squawk",s("squawk")),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(displayed.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
                         ])
                         SkyTile(label:"Route",value:route).equatable()
+                        if let link=photoURL(["photo_link"]){Link("View original photograph",destination:link).font(.caption)}
+                        Button(action:onFollow){Label(following ? "Stop following":"Follow aircraft",systemImage:"mappin")}.font(.caption)
                         if displayed.validHex{
                             HStack(spacing:8){
                                 action("Past flights","clock.arrow.circlepath",onHistory)
@@ -258,12 +259,16 @@ struct SkyAircraftPanel:View,Equatable {
                             SkyTileGrid(values:displayed.raw.keys.sorted().map{($0,String(describing:displayed.raw[$0] ?? "–"))})
                         }
             }.padding(.horizontal,12).padding(.bottom,16+bottomInset)
-             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in feed.setBusy(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
+             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
         }
+    }
+    private func setScrolling(_ busy:Bool){
+        if busy && scrollSnapshot==nil{scrollSnapshot=SkyPanelSnapshot(aircraft:a,metadata:metadata,photo:photo)}
+        else if !busy && scrollSnapshot != nil{var t=Transaction();t.disablesAnimations=true;withTransaction(t){scrollSnapshot=nil}}
     }
     private var headerDrag:some Gesture {
         DragGesture(minimumDistance:6,coordinateSpace:.global).onChanged{value in
-            feed.setBusy(true);setDrag(value.translation.height)
+            setScrolling(true);setDrag(value.translation.height)
         }.onEnded{value in finishDrag(value.translation.height,predicted:value.predictedEndTranslation.height)}
     }
     private func setDrag(_ value:CGFloat){
@@ -277,13 +282,13 @@ struct SkyAircraftPanel:View,Equatable {
         switch destination{
         case .expanded:
             detailsMounted=true
-            withAnimation(panelAnimation,completionCriteria:.logicallyComplete){dragY=0;expanded=true} completion:{feed.setBusy(false)}
+            withAnimation(panelAnimation,completionCriteria:.logicallyComplete){dragY=0;expanded=true} completion:{setScrolling(false)}
         case .collapsed:
             withAnimation(panelAnimation,completionCriteria:.logicallyComplete){dragY=0;expanded=false} completion:{
-                if !expanded && dragY==0{detailsMounted=false;feed.setBusy(false)}
+                if !expanded && dragY==0{detailsMounted=false;setScrolling(false)}
             }
         case .dismissed:
-            feed.setBusy(false)
+            setScrolling(false)
             onDismiss()
         }
     }
