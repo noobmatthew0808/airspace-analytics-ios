@@ -5,7 +5,6 @@ import UIKit
 // A single pull can scroll to the top and then move the entire panel.
 struct SkyScrollPullBridge:UIViewRepresentable {
     var enabled:Bool
-    var disclosureAnchor:SkyDisclosureAnchor?=nil
     var onActivity:(Bool)->Void
     var onPull:(CGFloat)->Void
     var onEnd:(CGFloat,CGFloat)->Void
@@ -39,7 +38,6 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             while let current=ancestor {
                 if let s=current as? UIScrollView {
                     if scroll !== s {detach();scroll=s;originalBounces=s.bounces;originalAlwaysBounce=s.alwaysBounceVertical;s.panGestureRecognizer.addTarget(self,action:#selector(pan(_:)))}
-                    parent.disclosureAnchor?.attach(s)
                     let wanted=parent.enabled || originalAlwaysBounce
                     if s.alwaysBounceVertical != wanted{s.alwaysBounceVertical=wanted}
                     return
@@ -63,7 +61,6 @@ struct SkyScrollPullBridge:UIViewRepresentable {
         func detach(){
             activityToken+=1;busy=false
             if let s=scroll{s.panGestureRecognizer.removeTarget(self,action:#selector(pan(_:)));s.bounces=originalBounces;s.alwaysBounceVertical=originalAlwaysBounce}
-            parent.disclosureAnchor?.detach()
             scroll=nil;origin=nil;distance=0
         }
         @objc private func pan(_ gesture:UIPanGestureRecognizer){

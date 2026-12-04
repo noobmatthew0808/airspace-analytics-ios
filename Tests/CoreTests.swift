@@ -189,6 +189,18 @@ final class CoreTests:XCTestCase {
         let items=(1...3).map{i -> [String:Any] in ["thumbnail":["src":"https://example.com/\(i).jpg"],"link":"https://example.com/photo/\(i)","photographer":"Test"]}
         XCTAssertEqual(SkyPhotoInfo.parseGallery(["photos":items]).count,3)
     }
+    func testHeaderMorphFrames(){
+        let c=SkyHeaderFrames.make(width:360,progress:0)
+        let m=SkyHeaderFrames.make(width:360,progress:0.5)
+        let e=SkyHeaderFrames.make(width:360,progress:1)
+        XCTAssertGreaterThan(c.photo.minX,m.photo.minX)
+        XCTAssertGreaterThan(m.photo.minX,e.photo.minX)
+        XCTAssertEqual(e.photo.width,360)
+        XCTAssertEqual(e.callsign.width,e.route.width)
+        XCTAssertEqual(e.callsign.minY,e.route.minY)
+        XCTAssertGreaterThan(e.callsign.minY,e.photo.maxY)
+        XCTAssertGreaterThan(e.model.minY,e.callsign.maxY)
+    }
     func testDisclosureInsetOnlyWhenNeeded(){
         XCTAssertEqual(SkyDisclosureAnchor.requiredInset(offset:300,contentHeight:1000,viewport:600,top:0,bottom:0),0)
         XCTAssertEqual(SkyDisclosureAnchor.requiredInset(offset:300,contentHeight:700,viewport:600,top:0,bottom:0),200)

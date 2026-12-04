@@ -30,20 +30,25 @@ final class MapJourneyTests:XCTestCase{
         let body=app.scrollViews["aircraft-expanded-body"].firstMatch
         XCTAssertTrue(body.waitForExistence(timeout:10),"Header tap must expand the same panel")
         XCTAssertTrue(app.staticTexts["REGISTRATION"].exists)
+        XCTAssertTrue(app.staticTexts["CALLSIGN"].exists)
+        XCTAssertTrue(app.staticTexts["ROUTE"].exists)
+        XCTAssertEqual(app.staticTexts.matching(identifier:"compact-aircraft-route").count,1)
         capture("03-aircraft-expanded",app)
-        let expandedTop=header.frame.minY
-        let down=header.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.07))
+        let grabber=app.descendants(matching:.any).matching(identifier:"aircraft-grabber").firstMatch
+        XCTAssertTrue(grabber.exists)
+        let expandedTop=grabber.frame.minY
+        let down=grabber.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.5))
         down.press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.55)))
         // The detail view remains mounted for animation; check that the panel actually moves down.
-        let collapsed=NSPredicate { _,_ in header.exists && header.frame.minY > expandedTop+100 && !body.isHittable }
+        let collapsed=NSPredicate { _,_ in grabber.exists && grabber.frame.minY > expandedTop+100 && !body.isHittable }
         expectation(for:collapsed,evaluatedWith:header)
         waitForExpectations(timeout:10)
         capture("03b-header-drag-collapsed",app)
-        let up=header.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.06))
+        let up=grabber.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.5))
         up.press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.28)))
         XCTAssertTrue(body.waitForExistence(timeout:10),"Drag must expand the panel")
         XCTAssertTrue(body.isHittable)
-        XCTAssertEqual(header.frame.minY,expandedTop,accuracy:30)
+        XCTAssertEqual(grabber.frame.minY,expandedTop,accuracy:30)
         capture("04-aircraft-drag-expanded",app)
         // A pull starting inside the scroll content at its top must collapse the panel.
         body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.86)))
