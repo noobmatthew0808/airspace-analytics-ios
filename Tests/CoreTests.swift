@@ -195,6 +195,18 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(items.count,2)
         XCTAssertEqual(items.first?.source,"airport-data.com")
     }
+    func testNativeScrollHandoffAndPhotoPaging(){
+        XCTAssertFalse(SkyScrollHandoff.shouldTransfer(translation:12,scrollDistance:0))
+        XCTAssertFalse(SkyScrollHandoff.shouldTransfer(translation:110,scrollDistance:100))
+        XCTAssertTrue(SkyScrollHandoff.shouldTransfer(translation:128,scrollDistance:100))
+        XCTAssertFalse(SkyPanelPhotoPaging.isHorizontal(20,70))
+        XCTAssertTrue(SkyPanelPhotoPaging.isHorizontal(-70,10))
+        XCTAssertEqual(SkyPanelPhotoPaging.destination(index:0,count:3,width:350,translation:-120,predicted:-130),1)
+        XCTAssertEqual(SkyPanelPhotoPaging.destination(index:2,count:3,width:350,translation:-120,predicted:-130),2)
+        XCTAssertEqual(SkyPanelPhotoPaging.destination(index:1,count:3,width:350,translation:10,predicted:15),1)
+        let photos=(1...4).map{i in SkyPhotoInfo(thumbnail:"https://example.com/\(i)",large:"https://example.com/\(i)",link:"https://example.com/photo/\(i)",photographer:"Test")}
+        XCTAssertEqual(SkyPanelPhotoPaging.merge([photos[0]],photos).map(\.link),Array(photos.prefix(3)).map(\.link))
+    }
     func testHeaderMorphFrames(){
         let c=SkyHeaderFrames.make(width:360,progress:0)
         let m=SkyHeaderFrames.make(width:360,progress:0.5)

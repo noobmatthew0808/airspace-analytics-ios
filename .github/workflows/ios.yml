@@ -43,16 +43,16 @@ jobs:
           mkdir -p build/ipa/Payload
           ditto build/device/Build/Products/Release-iphoneos/AirspaceAnalytics.app build/ipa/Payload/AirspaceAnalytics.app
           cd build/ipa
-          /usr/bin/zip -qry AirspaceAnalytics-0.3.13-map.ipa Payload
-          unzip -tq AirspaceAnalytics-0.3.13-map.ipa
+          /usr/bin/zip -qry AirspaceAnalytics-0.3.14-map.ipa Payload
+          unzip -tq AirspaceAnalytics-0.3.14-map.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: AirspaceAnalytics-map-ipa
-          path: build/ipa/AirspaceAnalytics-0.3.13-map.ipa
+          path: build/ipa/AirspaceAnalytics-0.3.14-map.ipa
           if-no-files-found: error
       - name: Publish tested map milestone
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="ios-map-0.3.13-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.13-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.13 Aligned aircraft details (build ${GITHUB_RUN_NUMBER})" --notes "Aligned 2–2–3 aircraft tile layout, model/type/category grouped, Position collapsed by default. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."
+          tag="ios-map-0.3.14-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" build/ipa/AirspaceAnalytics-0.3.14-map.ipa --target "$GITHUB_SHA" --prerelease --title "iOS 0.3.14 Smooth panel and swipeable photos (build ${GITHUB_RUN_NUMBER})" --notes "Continuous panel geometry, gentler scroll handoff, up to three swipeable credited aircraft photos. Existing layout retained. Map simulator tests passed. Full dashboard verification is separate; previous WebKit test failed. Local receiver and LiveContainer still require device validation."

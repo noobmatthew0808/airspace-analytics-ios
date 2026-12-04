@@ -27,7 +27,7 @@ struct SkyScrollPullBridge:UIViewRepresentable {
         weak var scroll:UIScrollView?
         private var origin:CGFloat?
         private var distance:CGFloat=0
-        private var startedAtTop=false
+        private var initialScrollDistance:CGFloat=0
         private var originalBounces=true
         private var originalAlwaysBounce=false
         private var busy=false
@@ -69,19 +69,30 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             let velocity=gesture.velocity(in:s.window).y
             let atTop=s.contentOffset.y <= -s.adjustedContentInset.top+2
             switch gesture.state {
-            case .began:origin=nil;distance=0;startedAtTop=atTop;originalBounces=s.bounces;if parent.enabled{beginActivity()}
+            case .began:
+                origin=nil;distance=0;initialScrollDistance=max(0,s.contentOffset.y+s.adjustedContentInset.top)
+                originalBounces=s.bounces;if parent.enabled{beginActivity()}
             case .changed:
                 guard parent.enabled else{return}
-                if origin==nil,atTop,translation>3,(startedAtTop || velocity>=0) {
-                    origin=startedAtTop ? 0:translation
+
+                // Let UIKit handle ordinary overscroll and its native bounce.
+                // Hand off only an intentional pull past the top; preserve the
+                // overscroll already visible rather than snapping the header.
+                let horizontal=gesture.translation(in:s.window).x
+                let top = -s.adjustedContentInset.top
+                if origin==nil,atTop,abs(translation)>abs(horizontal),
+                   SkyScrollHandoff.shouldTransfer(translation:translation,scrollDistance:initialScrollDistance),velocity>=0 {
+                    let overscroll=max(0,top-s.contentOffset.y)
+                    origin=translation-overscroll
+                    distance=overscroll
                     s.bounces=false
+                    if abs(s.contentOffset.y-top)>0.5{s.setContentOffset(CGPoint(x:s.contentOffset.x,y:top),animated:false)}
+                    parent.onPull(distance)
                 }
                 if let origin {
                     if translation<origin-8 {self.origin=nil;distance=0;s.bounces=originalBounces;parent.onPull(0);return}
-                    distance=max(0,translation-origin)
-                    let top = -s.adjustedContentInset.top
-                    if abs(s.contentOffset.y-top)>0.5{s.setContentOffset(CGPoint(x:s.contentOffset.x,y:top),animated:false)}
-                    parent.onPull(distance)
+                    let next=max(0,translation-origin)
+                    if abs(next-distance)>0.5{distance=next;parent.onPull(distance)}
                 }
             case .ended:
                 endActivity()
@@ -92,5 +103,11 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             default:break
             }
         }
+    }
+}
+
+enum SkyScrollHandoff {
+    static func shouldTransfer(translation:CGFloat,scrollDistance:CGFloat)->Bool{
+        translation-max(0,scrollDistance)>18
     }
 }

@@ -32,7 +32,6 @@ struct SkyHeaderFrames {
 }
 struct SkyHeaderFlow:Layout {
     var progress:CGFloat
-    var animatableData:CGFloat{get{progress}set{progress=newValue}}
     func sizeThatFits(proposal:ProposedViewSize,subviews:Subviews,cache:inout ())->CGSize{
         let width=proposal.width ?? 340
         return .init(width:width,height:SkyHeaderFrames.make(width:width,progress:progress).height)
