@@ -128,13 +128,14 @@ struct SkyAircraftPanel:View {
     @State private var detailsMounted=false
     @State private var showRegistration=false
     @State private var settling=false
+    @State private var nativeScrollBusy=false
     @State private var motionID=0
     @State private var frozenRoute:String?
     @State private var gallery:[SkyPhotoInfo]=[]
     @AppStorage("allowExternalAircraftPhotos") private var allowExternalPhotos=true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var panelAnimation:Animation {reduceMotion ? .easeOut(duration:0.18):.spring(response:0.40,dampingFraction:0.95)}
-    private var returnAnimation:Animation {reduceMotion ? .easeOut(duration:0.12):.spring(response:0.32,dampingFraction:0.94)}
+    private var panelAnimation:Animation {reduceMotion ? .easeOut(duration:0.12):.spring(response:0.23,dampingFraction:0.88,blendDuration:0.04)}
+    private var returnAnimation:Animation {reduceMotion ? .easeOut(duration:0.10):.spring(response:0.25,dampingFraction:0.80,blendDuration:0.04)}
     private var bottomInset:CGFloat {
         UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first(where:{$0.isKeyWindow})?.safeAreaInsets.bottom ?? 0
     }
@@ -241,7 +242,7 @@ struct SkyAircraftPanel:View {
         GeometryReader{g in
             let small=SkyPanelSizing.compactWidth(screen:g.size.width)
             let peek=28+SkyPanelSizing.headerHeight(photoWidth:small)+72+22+bottomInset
-            let height=max(0,min(g.size.height,(expanded ? g.size.height:peek)-dragY))
+            let height=max(0,min(g.size.height,(expanded ? g.size.height:peek)-SkyPanelMotion.interactiveTravel(dragY,expanded:expanded)))
             let progress=SkyPanelSizing.progress(full:g.size.height,peek:peek,offset:g.size.height-height)
             VStack(spacing:0){
                 grabber
@@ -257,7 +258,7 @@ struct SkyAircraftPanel:View {
          .task(id:expanded && allowExternalPhotos){
              guard expanded && allowExternalPhotos else{return}
              // Let the opening animation finish before starting extra photo work.
-             do{try await Task.sleep(for:.milliseconds(500))}catch{return}
+             do{try await Task.sleep(for:.milliseconds(300))}catch{return}
              await loadPanelGallery()
          }
          .onChange(of:allowExternalPhotos){_,enabled in if !enabled{gallery=[]}}
@@ -265,7 +266,7 @@ struct SkyAircraftPanel:View {
     }
     @ViewBuilder private func panelScroll(progress:CGFloat)->some View {
         if #available(iOS 18.0,*) {
-            scrollContent(progress:progress).defaultScrollAnchor(.top,for:.sizeChanges)
+            scrollContent(progress:progress).defaultScrollAnchor(.top,for:.initialOffset)
         }else{scrollContent(progress:progress)}
     }
     private func scrollContent(progress:CGFloat)->some View {
@@ -303,7 +304,7 @@ struct SkyAircraftPanel:View {
                     .accessibilityHidden(!expanded).allowsHitTesting(expanded && !settling)
                 }
             }.padding(.bottom,bottomInset)
-             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
+             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in nativeScrollBusy=busy;setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
         }.scrollDisabled(!expanded)
          .scrollIndicators(expanded ? .visible:.hidden)
          .accessibilityIdentifier(expanded ? "aircraft-expanded-body":"aircraft-collapsed-body")
@@ -324,13 +325,13 @@ struct SkyAircraftPanel:View {
         if busy && scrollSnapshot==nil{
             scrollSnapshot=SkyPanelSnapshot(aircraft:a,metadata:metadata,photo:photo)
             frozenRoute=route
-        }else if !busy && !settling && dragY==0 && scrollSnapshot != nil{
+        }else if !busy && !nativeScrollBusy && !settling && dragY==0 && scrollSnapshot != nil{
             var t=Transaction();t.disablesAnimations=true
             withTransaction(t){scrollSnapshot=nil;frozenRoute=nil}
         }
     }
     private var headerDrag:some Gesture {
-        DragGesture(minimumDistance:6,coordinateSpace:.global).onChanged{value in
+        DragGesture(minimumDistance:3,coordinateSpace:.global).onChanged{value in
             guard abs(value.translation.height)>abs(value.translation.width) else{return}
             setScrolling(true);setDrag(value.translation.height)
         }.onEnded{value in
@@ -342,12 +343,12 @@ struct SkyAircraftPanel:View {
         guard abs(dragY-value)>0.5 else{return}
         if settling{motionID+=1;settling=false}
         var t=Transaction();t.disablesAnimations=true
-        withTransaction(t){if value < -6 && !expanded{detailsMounted=true};dragY=value}
+        withTransaction(t){if value < -3 && !expanded{detailsMounted=true};dragY=value}
     }
     private func finishDrag(_ value:CGFloat,velocity:CGFloat){
         // A short pull from the native scroll bounce must not turn into a collapse
         // merely because the user arrived at the top with scroll momentum.
-        let prediction=abs(value)>=24 ? value+velocity*0.12:value
+        let prediction=SkyPanelMotion.scrollPrediction(translation:value,velocity:velocity)
         finishDrag(value,predicted:prediction)
     }
     private func finishDrag(_ value:CGFloat,predicted:CGFloat){settle(SkyPanelMotion.destination(expanded:expanded,translation:value,predicted:predicted))}
@@ -457,9 +458,20 @@ enum SkyPanelMotion {
     static func offset(full:CGFloat,peek:CGFloat,expanded:Bool,drag:CGFloat)->CGFloat{
         max(0,min(full,(expanded ? 0:max(0,full-peek))+drag))
     }
+    // Short flicks move the panel perceptibly before release. Keep downward
+    // dismissal of the compact card at its original travel and threshold.
+    static func interactiveTravel(_ translation:CGFloat,expanded:Bool)->CGFloat {
+        if expanded{return translation>0 ? translation*1.45:translation}
+        return translation<0 ? translation*1.65:translation
+    }
+    static func scrollPrediction(translation:CGFloat,velocity:CGFloat)->CGFloat{
+        // A short, slow pull rebounds; a purposeful flick carries momentum.
+        guard translation>=16,velocity>0 else{return translation}
+        return translation+min(90,velocity*0.10)
+    }
     static func destination(expanded:Bool,translation:CGFloat,predicted:CGFloat)->Destination {
-        if translation < -35 || predicted < -65{return .expanded}
-        if translation > 35 || predicted > 65{return expanded ? .collapsed:.dismissed}
+        if translation < -22 || predicted < -46{return .expanded}
+        if translation > (expanded ? 26:35) || predicted > (expanded ? 48:65){return expanded ? .collapsed:.dismissed}
         return expanded ? .expanded:.collapsed
     }
 }

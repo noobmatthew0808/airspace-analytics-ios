@@ -28,6 +28,8 @@ struct SkyScrollPullBridge:UIViewRepresentable {
         private var origin:CGFloat?
         private var distance:CGFloat=0
         private var initialScrollDistance:CGFloat=0
+        private var beganAtTop=false
+        private var idleSamples=0
         private var originalBounces=true
         private var originalAlwaysBounce=false
         private var busy=false
@@ -45,17 +47,28 @@ struct SkyScrollPullBridge:UIViewRepresentable {
                 ancestor=current.superview
             }
         }
-        private func beginActivity(){activityToken+=1;if !busy{busy=true;parent.onActivity(true)}}
+        private func beginActivity(){activityToken+=1;idleSamples=0;if !busy{busy=true;parent.onActivity(true)}}
         private func endActivity(){
             activityToken+=1
             let token=activityToken
+            idleSamples=0
             waitForIdle(token)
         }
         private func waitForIdle(_ token:Int){
             DispatchQueue.main.asyncAfter(deadline:.now()+0.12){[weak self] in
                 guard let self,self.activityToken==token else{return}
-                if let s=self.scroll,(s.isDragging || s.isDecelerating){self.waitForIdle(token)}
-                else if self.busy{self.busy=false;self.parent.onActivity(false)}
+                // UIKit may still be settling a rubber-band after deceleration
+                // ends. Keep changing receiver values frozen until both edges
+                // are back in bounds for two consecutive samples.
+                if let s=self.scroll{
+                    let top = -s.adjustedContentInset.top
+                    let bottom=max(top,s.contentSize.height-s.bounds.height+s.adjustedContentInset.bottom)
+                    let outside=s.contentOffset.y<top-1 || s.contentOffset.y>bottom+1
+                    if s.isTracking || s.isDragging || s.isDecelerating || outside{self.idleSamples=0;self.waitForIdle(token);return}
+                }
+                self.idleSamples+=1
+                if self.idleSamples<2{self.waitForIdle(token);return}
+                if self.busy{self.busy=false;self.parent.onActivity(false)}
             }
         }
         func detach(){
@@ -71,6 +84,7 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             switch gesture.state {
             case .began:
                 origin=nil;distance=0;initialScrollDistance=max(0,s.contentOffset.y+s.adjustedContentInset.top)
+                beganAtTop=atTop
                 originalBounces=s.bounces;if parent.enabled{beginActivity()}
             case .changed:
                 guard parent.enabled else{return}
@@ -81,10 +95,13 @@ struct SkyScrollPullBridge:UIViewRepresentable {
                 let horizontal=gesture.translation(in:s.window).x
                 let top = -s.adjustedContentInset.top
                 if origin==nil,atTop,abs(translation)>abs(horizontal),
-                   SkyScrollHandoff.shouldTransfer(translation:translation,scrollDistance:initialScrollDistance),velocity>=0 {
+                   SkyScrollHandoff.shouldTransfer(translation:translation,scrollDistance:initialScrollDistance,beganAtTop:beganAtTop),velocity>0 {
                     let overscroll=max(0,top-s.contentOffset.y)
-                    origin=translation-overscroll
-                    distance=overscroll
+                    // Preserve the visible rubber-band when ownership changes.
+                    // Travel gain belongs to the panel, not the native scroll.
+                    let initial=overscroll/1.45
+                    origin=translation-initial
+                    distance=initial
                     s.bounces=false
                     if abs(s.contentOffset.y-top)>0.5{s.setContentOffset(CGPoint(x:s.contentOffset.x,y:top),animated:false)}
                     parent.onPull(distance)
@@ -95,8 +112,8 @@ struct SkyScrollPullBridge:UIViewRepresentable {
                     if abs(next-distance)>0.5{distance=next;parent.onPull(distance)}
                 }
             case .ended:
-                endActivity()
                 if origin != nil{let d=distance;origin=nil;distance=0;s.bounces=originalBounces;parent.onEnd(d,velocity)}
+                endActivity()
             case .cancelled,.failed:
                 endActivity()
                 if origin != nil{origin=nil;distance=0;s.bounces=originalBounces;parent.onCancel()}
@@ -107,7 +124,9 @@ struct SkyScrollPullBridge:UIViewRepresentable {
 }
 
 enum SkyScrollHandoff {
-    static func shouldTransfer(translation:CGFloat,scrollDistance:CGFloat)->Bool{
-        translation-max(0,scrollDistance)>18
+    static func shouldTransfer(translation:CGFloat,scrollDistance:CGFloat,beganAtTop:Bool)->Bool{
+        // A fresh pull at the top responds immediately. A pull arriving from
+        // deeper in the list gets a longer native rebound before handoff.
+        translation-max(0,scrollDistance)>(beganAtTop ? 10:64)
     }
 }
