@@ -133,7 +133,7 @@ struct SkyAircraftPanel:View {
     @State private var gallery:[SkyPhotoInfo]=[]
     @AppStorage("allowExternalAircraftPhotos") private var allowExternalPhotos=true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var panelAnimation:Animation {reduceMotion ? .easeOut(duration:0.18):.spring(response:0.43,dampingFraction:0.96)}
+    private var panelAnimation:Animation {reduceMotion ? .easeOut(duration:0.18):.spring(response:0.40,dampingFraction:0.95)}
     private var returnAnimation:Animation {reduceMotion ? .easeOut(duration:0.12):.spring(response:0.32,dampingFraction:0.94)}
     private var bottomInset:CGFloat {
         UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.flatMap{$0.windows}.first(where:{$0.isKeyWindow})?.safeAreaInsets.bottom ?? 0
@@ -156,10 +156,30 @@ struct SkyAircraftPanel:View {
         if let receiver,let lat=displayed.lat,let lon=displayed.lon{return CLLocation(latitude:lat,longitude:lon).distance(from:CLLocation(latitude:receiver.latitude,longitude:receiver.longitude))/1852}
         return nil
     }
+    private func photoURL(_ keys:[String])->URL? {
+        for key in keys{if let str=string(displayedPhoto?[key]),let u=URL(string:str),u.scheme=="https",u.user==nil,u.password==nil{return u}}
+        return nil
+    }
     private var photoColumn:some View {
         VStack(spacing:5){
-            SkyPanelPhotoPager(items:photos,interactive:expanded && !settling && dragY==0)
-                .aspectRatio(1.5,contentMode:.fit).clipped().clipShape(RoundedRectangle(cornerRadius:12))
+            ZStack{
+                // Keep the original compact/single-photo subtree mounted, so
+                // map selection and header accessibility are unchanged.
+                RoundedRectangle(cornerRadius:12).fill(SkyColors.card)
+                if let thumb=photoURL(["thumbnail_url"]),let credit=string(displayedPhoto?["photographer"]){
+                    SkyPhotoView(url:thumb,fallback:thumb)
+                        .overlay(alignment:.bottomTrailing){
+                            Text("© "+credit+" · planespotters.net").font(.system(size:8)).lineLimit(1)
+                                .padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)
+                        }.accessibilityLabel("Aircraft photograph by "+credit)
+                }else{Image(systemName:"photo").foregroundStyle(SkyColors.dim).accessibilityHidden(true)}
+                // Pager is only mounted after the expanded detent settles.
+                // The same photo is already visible throughout the morph.
+                if expanded && !settling && !photos.isEmpty {
+                    SkyPanelPhotoPager(items:photos,interactive:dragY==0)
+                        .transition(.identity)
+                }
+            }.aspectRatio(1.5,contentMode:.fit).clipped().clipShape(RoundedRectangle(cornerRadius:12))
             HStack(spacing:2){
                 Text("HEX "+displayed.id.uppercased()).font(.system(size:9,weight:.medium)).lineLimit(1)
                 Spacer(minLength:1)
@@ -173,13 +193,15 @@ struct SkyAircraftPanel:View {
         let titleFraction=max(0,min(1,(progress-0.20)/0.80))
         let subtitleFraction=max(0,min(1,(progress-0.38)/0.62))
         return VStack(alignment:.leading,spacing:0){
-            Text(label.uppercased()).font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim)
-                .frame(height:14*titleFraction,alignment:.bottom).clipped()
-                .opacity(Double(titleFraction)).accessibilityHidden(progress<0.75)
-                .padding(.bottom,3*titleFraction)
+            if progress>0 {
+                Text(label.uppercased()).font(.system(size:11,weight:.medium)).foregroundStyle(SkyColors.dim)
+                    .frame(height:14*titleFraction,alignment:.bottom).clipped()
+                    .opacity(Double(titleFraction)).accessibilityHidden(progress<0.75)
+                    .padding(.bottom,3*titleFraction)
+            }
             Text(value).font(.system(size:large+(16-large)*progress,weight:label=="Model" ? .medium:.semibold))
                 .foregroundStyle(color).lineLimit(label=="Model" ? 2:1).minimumScaleFactor(0.65).accessibilityIdentifier(identifier)
-            if label=="Model" {
+            if label=="Model" && progress>0 {
                 VStack(alignment:.leading,spacing:1){
                     if let type=displayed.type ?? string(displayedMetadata["aircraft_type"]){Text(type).font(.system(size:10,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1)}
                     if let category=SkyFormat.category(s("category")){Text(category).font(.system(size:10,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1).minimumScaleFactor(0.75)}
@@ -196,7 +218,7 @@ struct SkyAircraftPanel:View {
             identityCard("Model",model ?? "—",progress:progress,color:progress>0.85 ? SkyColors.text:SkyColors.dim,large:14)
             identityCard("Route",displayedRoute ?? "—",progress:progress,color:displayedRoute==nil ? SkyColors.dim:SkyColors.accent,large:20,identifier:"compact-aircraft-route")
             Button{showRegistration=true}label:{
-                SkyTile(label:progress>0.85 ? "Registration":"Reg",value:registration,secondary:[SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id),secondaryLines:2,tileHeight:72+14*progress)
+                SkyTile(label:expanded ? "Registration":"Reg",value:registration,secondary:[SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id),secondaryLines:2,tileHeight:72+14*progress)
             }.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
             SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground),secondary:SkyFormat.rate(SkyFormat.vertical(displayed)) ?? "– ft/min",tileHeight:72)
             SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed),tileHeight:72)
@@ -219,13 +241,18 @@ struct SkyAircraftPanel:View {
         GeometryReader{g in
             let small=SkyPanelSizing.compactWidth(screen:g.size.width)
             let peek=28+SkyPanelSizing.headerHeight(photoWidth:small)+72+22+bottomInset
-            let offset=SkyPanelMotion.offset(full:g.size.height,peek:peek,expanded:expanded,drag:dragY)
-            SkyPanelPresentation(offset:offset,full:g.size.height,peek:peek,width:g.size.width){progress in
-                VStack(spacing:0){
-                    grabber
-                    panelScroll(progress:progress)
-                }
+            let height=max(0,min(g.size.height,(expanded ? g.size.height:peek)-dragY))
+            let progress=SkyPanelSizing.progress(full:g.size.height,peek:peek,offset:g.size.height-height)
+            VStack(spacing:0){
+                grabber
+                panelScroll(progress:progress)
             }
+            .frame(width:g.size.width,height:height,alignment:.top)
+            .foregroundStyle(SkyColors.text)
+            .background(SkyColors.bg)
+            .clipShape(UnevenRoundedRectangle(topLeadingRadius:30,topTrailingRadius:30,style:.continuous))
+            .contentShape(Rectangle())
+            .frame(maxHeight:.infinity,alignment:.bottom)
         }.ignoresSafeArea(.container,edges:.bottom)
          .task(id:expanded && allowExternalPhotos){
              guard expanded && allowExternalPhotos else{return}
@@ -333,7 +360,7 @@ struct SkyAircraftPanel:View {
             if target{detailsMounted=true}
             motionID+=1;let id=motionID
             settling=true
-            withAnimation(returning ? returnAnimation:panelAnimation,completionCriteria:.removed){
+            withAnimation(returning ? returnAnimation:panelAnimation,completionCriteria:.logicallyComplete){
                 dragY=0;expanded=target
             } completion:{
                 guard motionID==id else{return}

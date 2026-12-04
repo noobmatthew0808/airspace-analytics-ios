@@ -14,7 +14,11 @@ final class MapJourneyTests:XCTestCase{
         capture("01-map",app)
         marker.tap()
         let header=app.descendants(matching:.any).matching(identifier:"aircraft-header").firstMatch
-        XCTAssertTrue(header.waitForExistence(timeout:10))
+        guard header.waitForExistence(timeout:10) else{
+            capture("failure-aircraft-selection",app)
+            XCTFail("Aircraft panel did not open after selection: "+app.debugDescription)
+            return
+        }
         XCTAssertTrue(app.staticTexts["BARO ALT"].exists)
         XCTAssertTrue(app.staticTexts["REG"].exists)
         XCTAssertTrue(app.staticTexts["SPEED"].exists)
