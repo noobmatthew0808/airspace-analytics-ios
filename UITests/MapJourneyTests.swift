@@ -43,8 +43,9 @@ final class MapJourneyTests:XCTestCase{
         let down=grabber.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.5))
         down.press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.55)))
         // The detail view remains mounted for animation; check that the panel actually moves down.
-        let collapsed=NSPredicate { _,_ in grabber.exists && grabber.frame.minY > expandedTop+100 && !body.isHittable }
-        expectation(for:collapsed,evaluatedWith:header)
+        let collapsedBody=app.scrollViews["aircraft-collapsed-body"].firstMatch
+        let collapsed=NSPredicate { _,_ in collapsedBody.exists && grabber.exists && grabber.frame.minY > expandedTop+100 }
+        expectation(for:collapsed,evaluatedWith:collapsedBody)
         waitForExpectations(timeout:10)
         capture("03b-header-drag-collapsed",app)
         let up=grabber.coordinate(withNormalizedOffset:CGVector(dx:0.45,dy:0.5))
@@ -55,7 +56,7 @@ final class MapJourneyTests:XCTestCase{
         capture("04-aircraft-drag-expanded",app)
         // A pull starting inside the scroll content at its top must collapse the panel.
         body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.86)))
-        expectation(for:collapsed,evaluatedWith:header)
+        expectation(for:collapsed,evaluatedWith:collapsedBody)
         waitForExpectations(timeout:10)
         XCTAssertTrue(header.exists)
         capture("05-scroll-pull-collapsed",app)
