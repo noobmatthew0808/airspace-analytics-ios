@@ -65,10 +65,19 @@ final class MapJourneyTests:XCTestCase{
         XCTAssertTrue(body.exists)
         XCTAssertEqual(grabber.frame.minY,expandedTop,accuracy:30)
         capture("04b-bottom-rebound",app)
-        // Return to the top without a long deliberate downward pull.
-        body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.30)).press(forDuration:0.05,thenDragTo:body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.48)))
+        // Return to the top using short, slow pulls. Unlike a single
+        // arbitrary drag, this verifies the header actually reached the top.
+        let callsign=app.staticTexts["CALLSIGN"]
+        for _ in 0..<18 {
+            if callsign.isHittable && callsign.frame.minY>expandedTop+30{break}
+            let start=body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.35))
+            let end=start.withOffset(CGVector(dx:0,dy:40))
+            start.press(forDuration:0.05,thenDragTo:end,withVelocity:.slow,thenHoldForDuration:0)
+            XCTAssertTrue(body.exists,"Ordinary short return must not collapse")
+        }
+        XCTAssertTrue(callsign.isHittable,"Header should be visible before intentional collapse")
         XCTAssertTrue(body.exists)
-        // A pull starting inside the scroll content at its top must collapse the panel.
+        // A long deliberate pull inside the content must still collapse.
         body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.86)))
         expectation(for:collapsed,evaluatedWith:collapsedBody)
         waitForExpectations(timeout:10)

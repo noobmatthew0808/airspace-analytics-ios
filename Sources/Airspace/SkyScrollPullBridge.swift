@@ -25,8 +25,7 @@ struct SkyScrollPullBridge:UIViewRepresentable {
     final class Coordinator:NSObject{
         var parent:SkyScrollPullBridge
         weak var scroll:UIScrollView?
-        private var beganAtTop=false
-        private var topTranslation:CGFloat?
+        private var pull=SkyScrollPullTracking()
         private var tracking=false
         private var originalAlwaysBounce=false
         private var originalDirectionalLock=false
@@ -76,7 +75,7 @@ struct SkyScrollPullBridge:UIViewRepresentable {
             }
         }
         func detach(){
-            activityToken+=1;busy=false;tracking=false;topTranslation=nil
+            activityToken+=1;busy=false;tracking=false;pull=SkyScrollPullTracking()
             if let s=scroll{
                 s.panGestureRecognizer.removeTarget(self,action:#selector(pan(_:)))
                 s.alwaysBounceVertical=originalAlwaysBounce
@@ -86,31 +85,34 @@ struct SkyScrollPullBridge:UIViewRepresentable {
         }
         @objc private func pan(_ gesture:UIPanGestureRecognizer){
             guard let s=scroll else{return}
-            let t=gesture.translation(in:s.window),v=gesture.velocity(in:s.window)
-            let atTop=s.contentOffset.y <= -s.adjustedContentInset.top+2
+            let point=gesture.location(in:s.window)
+            let offset=s.contentOffset.y+s.adjustedContentInset.top
             switch gesture.state {
             case .began:
                 tracking=parent.enabled
-                beganAtTop=atTop
-                topTranslation=atTop ? 0:nil
+                pull=SkyScrollPullTracking()
+                pull.begin(point:point,offset:offset)
                 if tracking{beginActivity()}
             case .changed:
                 guard tracking,parent.enabled else{return}
-                // Record the point where the scroll reaches its top, not
-                // its initial content offset (rubber-band travel is nonlinear).
-                if atTop && topTranslation==nil && v.y>0{topTranslation=t.y}
-                if !atTop{topTranslation=nil}
+                pull.update(point:point,offset:offset)
             case .ended:
                 guard tracking else{return}
                 tracking=false
-                let pull=max(0,t.y-(topTranslation ?? t.y))
-                let collapse=parent.enabled && atTop && topTranslation != nil &&
-                    SkyScrollHandoff.shouldCollapse(pull:pull,horizontal:t.x,vertical:t.y,velocity:v.y,beganAtTop:beganAtTop)
-                topTranslation=nil
-                if collapse{parent.onCollapse()}
+                // UIScrollView may reset its pan translation or begin its
+                // rebound before this target receives .ended. Use the last
+                // actual finger position and observed top crossing instead.
+                let collapse=parent.enabled && pull.shouldCollapse(velocity:gesture.velocity(in:s.window).y)
+                pull=SkyScrollPullTracking()
                 endActivity()
+                if collapse{
+                    DispatchQueue.main.async{[weak self] in
+                        guard let self,self.parent.enabled,!self.tracking else{return}
+                        self.parent.onCollapse()
+                    }
+                }
             case .cancelled,.failed:
-                if tracking{tracking=false;topTranslation=nil;endActivity()}
+                if tracking{tracking=false;pull=SkyScrollPullTracking();endActivity()}
             default:break
             }
         }
@@ -124,5 +126,33 @@ enum SkyScrollHandoff {
         guard vertical>0,vertical>abs(horizontal)*1.25,velocity >= -80 else{return false}
         if beganAtTop{return pull>=68 || (pull>=42 && velocity>650)}
         return pull>=125
+    }
+}
+
+// A recognizer's translation can be reset by UIScrollView itself. Absolute
+// touch positions and the observed content edge are stable across that reset.
+struct SkyScrollPullTracking {
+    private var start=CGPoint.zero
+    private var last=CGPoint.zero
+    private var initialOffset:CGFloat=0
+    private var topReached=false
+    private var beganAtTop=false
+    private var currentPull:CGFloat=0
+    mutating func begin(point:CGPoint,offset:CGFloat){
+        start=point;last=point
+        initialOffset=max(0,offset)
+        beganAtTop=offset<=3
+        topReached=beganAtTop;currentPull=0
+    }
+    mutating func update(point:CGPoint,offset:CGFloat){
+        last=point
+        // Once the top is reached, keep the measured pull until the gesture
+        // ends. Small contentOffset resets during rebound cannot erase it.
+        if offset<=3{topReached=true}
+        currentPull=topReached ? max(0,point.y-start.y-initialOffset):0
+    }
+    func shouldCollapse(velocity:CGFloat)->Bool{
+        guard topReached else{return false}
+        return SkyScrollHandoff.shouldCollapse(pull:currentPull,horizontal:last.x-start.x,vertical:last.y-start.y,velocity:velocity,beganAtTop:beganAtTop)
     }
 }

@@ -217,6 +217,25 @@ final class CoreTests:XCTestCase {
         let photos=(1...4).map{i in SkyPhotoInfo(thumbnail:"https://example.com/\(i)",large:"https://example.com/\(i)",link:"https://example.com/photo/\(i)",photographer:"Test")}
         XCTAssertEqual(SkyPanelPhotoPaging.merge([photos[0]],photos).map(\.link),Array(photos.prefix(3)).map(\.link))
     }
+    func testNativeScrollPullTracksTouchAcrossRebound(){
+        var pull=SkyScrollPullTracking()
+        pull.begin(point:CGPoint(x:100,y:100),offset:160)
+        pull.update(point:CGPoint(x:101,y:240),offset:20)
+        XCTAssertFalse(pull.shouldCollapse(velocity:500))
+        pull.update(point:CGPoint(x:101,y:420),offset:-48)
+        XCTAssertTrue(pull.shouldCollapse(velocity:0))
+        // Native contentOffset can snap back before the end callback.
+        pull.update(point:CGPoint(x:101,y:420),offset:8)
+        XCTAssertTrue(pull.shouldCollapse(velocity:0))
+        pull.update(point:CGPoint(x:101,y:270),offset:0)
+        XCTAssertFalse(pull.shouldCollapse(velocity:0))
+        pull.begin(point:CGPoint(x:100,y:100),offset:0)
+        pull.update(point:CGPoint(x:260,y:180),offset:-15)
+        XCTAssertFalse(pull.shouldCollapse(velocity:0))
+        pull.begin(point:CGPoint(x:100,y:100),offset:0)
+        pull.update(point:CGPoint(x:101,y:140),offset:-18)
+        XCTAssertFalse(pull.shouldCollapse(velocity:0))
+    }
     func testHeaderMorphFrames(){
         let c=SkyHeaderFrames.make(width:360,progress:0)
         let m=SkyHeaderFrames.make(width:360,progress:0.5)
