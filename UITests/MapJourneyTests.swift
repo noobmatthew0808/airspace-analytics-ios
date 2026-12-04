@@ -32,6 +32,9 @@ final class MapJourneyTests:XCTestCase{
         XCTAssertTrue(app.staticTexts["REGISTRATION"].exists)
         XCTAssertTrue(app.staticTexts["CALLSIGN"].exists)
         XCTAssertTrue(app.staticTexts["ROUTE"].exists)
+        XCTAssertTrue(app.staticTexts["MODEL"].exists)
+        XCTAssertTrue(app.staticTexts["SQUAWK"].exists)
+        XCTAssertFalse(app.staticTexts["GEOMETRIC ALT."].exists)
         XCTAssertEqual(app.staticTexts.matching(identifier:"compact-aircraft-route").count,1)
         capture("03-aircraft-expanded",app)
         let grabber=app.descendants(matching:.any).matching(identifier:"aircraft-grabber").firstMatch

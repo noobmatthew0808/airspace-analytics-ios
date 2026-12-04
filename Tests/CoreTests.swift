@@ -206,6 +206,16 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(e.callsign.minY,e.route.minY)
         XCTAssertGreaterThan(e.callsign.minY,e.photo.maxY)
         XCTAssertGreaterThan(e.model.minY,e.callsign.maxY)
+        XCTAssertEqual(e.model.width,e.registration.width)
+        XCTAssertEqual(e.model.minY,e.registration.minY)
+        XCTAssertEqual(e.model.maxX+8,e.registration.minX)
+        XCTAssertEqual(e.registration.maxX,360)
+        XCTAssertEqual(e.altitude.width,e.speed.width)
+        XCTAssertEqual(e.speed.width,e.squawk.width)
+        XCTAssertEqual(e.altitude.minY,e.squawk.minY)
+        XCTAssertEqual(e.squawk.maxX,360,accuracy:0.01)
+        XCTAssertGreaterThan(e.altitude.minY,e.model.maxY)
+        XCTAssertEqual(c.squawk.width,0)
     }
     func testDisclosureInsetOnlyWhenNeeded(){
         XCTAssertEqual(SkyDisclosureAnchor.requiredInset(offset:300,contentHeight:1000,viewport:600,top:0,bottom:0),0)

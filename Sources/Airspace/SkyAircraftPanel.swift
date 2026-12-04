@@ -32,6 +32,7 @@ struct SkyTile:View,Equatable {
     var secondary:String?=nil
     var flag:String?=nil
     var secondaryLines:Int=1
+    var tileHeight:CGFloat?=nil
     var body:some View {
         VStack(alignment:.leading,spacing:3) {
             Text(label.uppercased()).font(.system(size:11,weight:.medium)).tracking(0.4).foregroundStyle(SkyColors.dim).lineLimit(1)
@@ -41,7 +42,7 @@ struct SkyTile:View,Equatable {
                 if let flag{Text(flag).font(.system(size:13)).accessibilityHidden(true)}
             }
             if let secondary{Text(secondary).font(.system(size:secondaryLines>1 ? 10:11,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(secondaryLines).minimumScaleFactor(0.7)}
-        }.padding(.horizontal,10).padding(.vertical,secondaryLines>1 ? 5:8).frame(maxWidth:.infinity,alignment:.leading).frame(height:secondary==nil ? 64:72,alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
+        }.padding(.horizontal,10).padding(.vertical,secondaryLines>1 ? 5:8).frame(maxWidth:.infinity,alignment:.leading).frame(height:tileHeight ?? (secondary==nil ? 64:72),alignment:.leading).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
     }
 }
 struct SkyTileGrid:View {
@@ -177,6 +178,12 @@ struct SkyAircraftPanel:View {
             }
             Text(value).font(.system(size:large+(16-large)*progress,weight:label=="Model" ? .medium:.semibold))
                 .foregroundStyle(color).lineLimit(label=="Model" ? 2:1).minimumScaleFactor(0.65).accessibilityIdentifier(identifier)
+            if label=="Model",progress>0.55 {
+                VStack(alignment:.leading,spacing:1){
+                    if let type=displayed.type ?? string(displayedMetadata["aircraft_type"]){Text(type).font(.system(size:10,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1)}
+                    if let category=SkyFormat.category(s("category")){Text(category).font(.system(size:10,weight:.medium)).foregroundStyle(SkyColors.dim).lineLimit(1).minimumScaleFactor(0.75)}
+                }.opacity(Double((progress-0.55)/0.45))
+            }
         }.padding(.horizontal,10*progress).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
             .background(SkyColors.card.opacity(Double(progress)),in:RoundedRectangle(cornerRadius:12)).clipped()
     }
@@ -186,7 +193,13 @@ struct SkyAircraftPanel:View {
             identityCard("Callsign",displayed.title,progress:progress,large:30).onLongPressGesture(perform:onFollow)
             identityCard("Model",model ?? "—",progress:progress,color:progress>0.5 ? SkyColors.text:SkyColors.dim,large:14)
             identityCard("Route",route ?? "—",progress:progress,color:route==nil ? SkyColors.dim:SkyColors.accent,large:20,identifier:"compact-aircraft-route")
-        }.padding(.horizontal,16)
+            Button{showRegistration=true}label:{
+                SkyTile(label:expanded ? "Registration":"Reg",value:registration,secondary:[SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id),secondaryLines:2,tileHeight:72+14*progress)
+            }.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
+            SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground),secondary:SkyFormat.rate(SkyFormat.vertical(displayed)) ?? "– ft/min",tileHeight:72)
+            SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed),tileHeight:72)
+            SkyTile(label:"Squawk",value:s("squawk"),tileHeight:72).opacity(Double(progress)).accessibilityHidden(!expanded)
+        }.padding(.horizontal,12)
             .contentShape(Rectangle())
             .onTapGesture{if !expanded{settle(.expanded)}}
             .simultaneousGesture(headerDrag,including:expanded ? .none:.all)
@@ -199,16 +212,6 @@ struct SkyAircraftPanel:View {
             .onTapGesture{settle(expanded ? .collapsed:.expanded)}
             .simultaneousGesture(headerDrag)
             .accessibilityIdentifier("aircraft-grabber")
-    }
-    private var metrics:some View {
-        GeometryReader{g in
-                let unit=(g.size.width-16)/3.2
-                HStack(spacing:8){
-                    SkyTile(label:"Baro alt",value:SkyFormat.altitude(displayed),marker:displayed.ground ? "●":(SkyFormat.vertical(displayed) ?? 0)>=200 ? "▲":(SkyFormat.vertical(displayed) ?? 0)<=(-200) ? "▼":"●",markerColor:SkyColors.altitude(displayed.altitude,displayed.ground),secondary:SkyFormat.rate(SkyFormat.vertical(displayed)) ?? "– ft/min").frame(width:unit*1.2)
-                    SkyTile(label:"Speed",value:SkyFormat.knots(displayed.speed)).frame(width:unit*0.95).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))
-                    Button{showRegistration=true}label:{SkyTile(label:expanded ? "Registration":"Reg",value:registration,secondary: [SkyCountry.of(displayed.id),age.map{"("+$0+")"}].compactMap{$0}.joined(separator:" · "),flag:SkyCountry.flag(displayed.id),secondaryLines:2).frame(width:unit*1.05).frame(height:72).background(SkyColors.card,in:RoundedRectangle(cornerRadius:12))}.buttonStyle(.plain).disabled(registration=="—").accessibilityIdentifier("aircraft-registration-tile")
-                }
-            }.frame(height:72).padding(.horizontal,12).padding(.top,10).padding(.bottom,12)
     }
     var body:some View {
         GeometryReader{g in
@@ -243,13 +246,12 @@ struct SkyAircraftPanel:View {
                 header(progress:progress)
                     .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-header").accessibilityValue(expanded ? "Expanded":"Collapsed")
                     .accessibilityAction(named:Text(expanded ? "Collapse aircraft details":"Expand aircraft details")){settle(expanded ? .collapsed:.expanded)}
-                metrics.simultaneousGesture(headerDrag,including:expanded ? .none:.all)
                 if detailsMounted || expanded {
                     VStack(alignment:.leading,spacing:8){
                         SkyTileGrid(values:[
-                            ("Type",displayed.type ?? string(displayedMetadata["aircraft_type"])),("Squawk",s("squawk")),("Category",SkyFormat.category(s("category"))),("Flags",SkyFormat.flags(displayed.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
+                            ("Flags",SkyFormat.flags(displayed.flags)),("Emergency",s("emergency").flatMap{$0=="none" ? nil:$0})
                         ])
-                        SkyDetailSection(title:"Position",open:true){
+                        SkyDetailSection(title:"Position",open:false){
                             SkyTileGrid(values:[
                                 ("Geometric alt.",SkyFormat.feet(n("alt_geom"))),("Track",SkyFormat.deg(n("track"))),("Position",displayed.lat.flatMap{lat in displayed.lon.map{String(format:"%.3f°, %.3f°",lat,$0)}}),("Distance",SkyFormat.decimal(distance," nm")),("Bearing",SkyFormat.deg(n("r_dir"))),("Position age",SkyFormat.decimal(n("seen_pos")," s"))
                             ])
