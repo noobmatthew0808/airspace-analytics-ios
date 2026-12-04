@@ -196,11 +196,13 @@ final class CoreTests:XCTestCase {
         XCTAssertEqual(items.first?.source,"airport-data.com")
     }
     func testNativeScrollHandoffAndPhotoPaging(){
-        XCTAssertFalse(SkyScrollHandoff.shouldTransfer(translation:8,scrollDistance:0,beganAtTop:true))
-        XCTAssertTrue(SkyScrollHandoff.shouldTransfer(translation:12,scrollDistance:0,beganAtTop:true))
-        XCTAssertFalse(SkyScrollHandoff.shouldTransfer(translation:128,scrollDistance:100,beganAtTop:false))
-        XCTAssertTrue(SkyScrollHandoff.shouldTransfer(translation:170,scrollDistance:100,beganAtTop:false))
-        XCTAssertFalse(SkyScrollHandoff.shouldTransfer(translation:-150,scrollDistance:900,beganAtTop:false))
+        XCTAssertFalse(SkyScrollHandoff.shouldCollapse(pull:35,horizontal:2,vertical:35,velocity:300,beganAtTop:true))
+        XCTAssertTrue(SkyScrollHandoff.shouldCollapse(pull:75,horizontal:5,vertical:75,velocity:100,beganAtTop:true))
+        XCTAssertTrue(SkyScrollHandoff.shouldCollapse(pull:45,horizontal:5,vertical:45,velocity:800,beganAtTop:true))
+        XCTAssertFalse(SkyScrollHandoff.shouldCollapse(pull:70,horizontal:5,vertical:450,velocity:400,beganAtTop:false))
+        XCTAssertFalse(SkyScrollHandoff.shouldCollapse(pull:100,horizontal:150,vertical:100,velocity:400,beganAtTop:true))
+        XCTAssertFalse(SkyScrollHandoff.shouldCollapse(pull:100,horizontal:0,vertical:-100,velocity:400,beganAtTop:true))
+        XCTAssertTrue(SkyScrollHandoff.shouldCollapse(pull:130,horizontal:3,vertical:450,velocity:100,beganAtTop:false))
         XCTAssertEqual(SkyPanelMotion.interactiveTravel(-40,expanded:false),-66,accuracy:0.01)
         XCTAssertEqual(SkyPanelMotion.interactiveTravel(40,expanded:true),58,accuracy:0.01)
         XCTAssertEqual(SkyPanelMotion.interactiveTravel(40,expanded:false),40,accuracy:0.01)

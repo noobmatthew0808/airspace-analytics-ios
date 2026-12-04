@@ -167,19 +167,16 @@ struct SkyAircraftPanel:View {
                 // Keep the original compact/single-photo subtree mounted, so
                 // map selection and header accessibility are unchanged.
                 RoundedRectangle(cornerRadius:12).fill(SkyColors.card)
-                if let thumb=photoURL(["thumbnail_url"]),let credit=string(displayedPhoto?["photographer"]){
+                if expanded && !settling && !photos.isEmpty {
+                    SkyPanelPhotoPager(items:photos,interactive:dragY==0)
+                        .transition(.identity)
+                }else if let thumb=photoURL(["thumbnail_url"]),let credit=string(displayedPhoto?["photographer"]){
                     SkyPhotoView(url:thumb,fallback:thumb)
                         .overlay(alignment:.bottomTrailing){
                             Text("© "+credit+" · planespotters.net").font(.system(size:8)).lineLimit(1)
                                 .padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)
                         }.accessibilityLabel("Aircraft photograph by "+credit)
                 }else{Image(systemName:"photo").foregroundStyle(SkyColors.dim).accessibilityHidden(true)}
-                // Pager is only mounted after the expanded detent settles.
-                // The same photo is already visible throughout the morph.
-                if expanded && !settling && !photos.isEmpty {
-                    SkyPanelPhotoPager(items:photos,interactive:dragY==0)
-                        .transition(.identity)
-                }
             }.aspectRatio(1.5,contentMode:.fit).clipped().clipShape(RoundedRectangle(cornerRadius:12))
             HStack(spacing:2){
                 Text("HEX "+displayed.id.uppercased()).font(.system(size:9,weight:.medium)).lineLimit(1)
@@ -261,6 +258,9 @@ struct SkyAircraftPanel:View {
              do{try await Task.sleep(for:.milliseconds(300))}catch{return}
              await loadPanelGallery()
          }
+         .onChange(of:expanded){_,value in
+             if !value{nativeScrollBusy=false;setScrolling(false)}
+         }
          .onChange(of:allowExternalPhotos){_,enabled in if !enabled{gallery=[]}}
          .sheet(isPresented:$showRegistration){SkyRegistrationView(a:a,analytics:analytics,receiver:receiverURL,metadata:metadata,photo:photo,route:route)}
     }
@@ -304,7 +304,7 @@ struct SkyAircraftPanel:View {
                     .accessibilityHidden(!expanded).allowsHitTesting(expanded && !settling)
                 }
             }.padding(.bottom,bottomInset)
-             .background(SkyScrollPullBridge(enabled:expanded,onActivity:{busy in nativeScrollBusy=busy;setScrolling(busy)},onPull:{distance in setDrag(distance)},onEnd:{distance,velocity in finishDrag(distance,velocity:velocity)},onCancel:{if expanded{settle(.expanded)}}).frame(width:0,height:0))
+             .background(SkyScrollPullBridge(enabled:expanded && !settling,onActivity:{busy in nativeScrollBusy=busy;setScrolling(busy)},onCollapse:{settle(.collapsed)}).frame(width:0,height:0))
         }.scrollDisabled(!expanded)
          .scrollIndicators(expanded ? .visible:.hidden)
          .accessibilityIdentifier(expanded ? "aircraft-expanded-body":"aircraft-collapsed-body")
@@ -317,7 +317,11 @@ struct SkyAircraftPanel:View {
             items=SkyPanelPhotoPaging.merge(items,extra)
         }
         guard !Task.isCancelled,allowExternalPhotos else{return}
-        // Predecode the extra photographs without changing the panel geometry.
+        // Do not insert photo pages while native scrolling is moving.
+        while nativeScrollBusy || settling {
+            do{try await Task.sleep(for:.milliseconds(100))}catch{return}
+        }
+        guard !Task.isCancelled,allowExternalPhotos else{return}
         var transaction=Transaction();transaction.disablesAnimations=true
         withTransaction(transaction){gallery=items}
     }

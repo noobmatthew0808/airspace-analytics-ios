@@ -70,6 +70,7 @@ struct RadarView: View {
     @State private var showAdvanced=false
     @AppStorage("mapLabels") private var labels=true
     @State private var expanded=false
+    @State private var mapObscured=false
     private func isPositioned(_ a:Aircraft)->Bool {a.lat != nil && a.lon != nil && (number(a.raw["seen_pos"]) ?? 0)<60 && (showGroundObjects || !a.nonAircraft)}
     private var positioned:[Aircraft] {planes.filter{isPositioned($0)}}
     private var visible:[Aircraft] {
@@ -138,15 +139,18 @@ struct RadarView: View {
     }
     private var mapSurface:some View {
         GeometryReader { geometry in
-        let drawn=visible
+        let covered=expanded && mapObscured
+        let drawn=covered ? []:visible
         let matched=Set(drawn.filter{matches($0)}.map(\.id))
-        let labelText=mapLabels(drawn,matched:matched,size:geometry.size)
+        let labelText=covered ? [:]:mapLabels(drawn,matched:matched,size:geometry.size)
         MapReader { proxy in
             Map(position:$camera,interactionModes:[.pan,.zoom,.rotate]) {
-                receiverContent
-                trailContent(drawn,matched:matched)
-                selectedContent
-                markerContent(drawn,matched:matched,labelText:labelText)
+                if !covered{
+                    receiverContent
+                    trailContent(drawn,matched:matched)
+                    selectedContent
+                    markerContent(drawn,matched:matched,labelText:labelText)
+                }
             }.mapStyle(style)
              .onMapCameraChange(frequency:.onEnd){context in cameraEnded(context,proxy:proxy)}
              .simultaneousGesture(SpatialTapGesture().onEnded{value in mapTapped(value.location,proxy:proxy)})
@@ -375,6 +379,15 @@ struct RadarView: View {
     }
     var body:some View {
         pollingView
+            .task(id:expanded){
+                if expanded{
+                    // Retain the live map during the sheet transition, but
+                    // stop laying out hundreds of annotations behind it.
+                    do{try await Task.sleep(for:.milliseconds(350))}catch{return}
+                    guard !Task.isCancelled,expanded else{return}
+                    mapObscured=true
+                }else{mapObscured=false}
+            }
             .task(id:selected ?? ""){await refreshSelection()}
             .task(id:traceID){await runTrace()}
             .onChange(of:isActive){_,active in if !active{backfillTask?.cancel();backfillTask=nil}}
@@ -558,6 +571,10 @@ struct RadarView: View {
     private func warmVisiblePhotos() async {
         guard isActive,phase == .active,!fixture,prefetchPhotos else{return}
         while !Task.isCancelled {
+            if expanded{
+                do{try await Task.sleep(for:.seconds(1))}catch{return}
+                continue
+            }
             if let region=cameraRegion {
                 let candidates=visible.filter{a in
                     guard a.validHex,let lat=a.lat,let lon=a.lon else{return false}
@@ -673,7 +690,10 @@ struct RadarView: View {
                 for a in planes {
                     guard let lat=a.lat,let lon=a.lon,(number(a.raw["seen_pos"]) ?? 0)<60,trailsEnabled else{continue}
                     let t=now-(number(a.raw["seen_pos"]) ?? 0)
-                    var points=(liveTrails[a.id] ?? []).filter{$0.time>=trailCutoff(now)}
+                    // Full-contact trails already contain the retained points;
+                    // avoid filtering/copying every historical point each tick.
+                    var points=liveTrails[a.id] ?? []
+                    if !trailFullContact{points=points.filter{$0.time>=trailCutoff(now)}}
                     if let last=points.last,t-last.time>600 {points=[]}
                     if points.last.map({t>$0.time && (lat != $0.lat || lon != $0.lon)}) ?? true {points.append(TracePoint(time:t,lat:lat,lon:lon,altitude:a.altitude,ground:a.ground,newLeg:false))}
                     next[a.id]=points

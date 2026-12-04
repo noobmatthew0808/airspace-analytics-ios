@@ -58,6 +58,16 @@ final class MapJourneyTests:XCTestCase{
         XCTAssertTrue(body.isHittable)
         XCTAssertEqual(grabber.frame.minY,expandedTop,accuracy:30)
         capture("04-aircraft-drag-expanded",app)
+        // Scroll to the bottom repeatedly, including the overscroll edge.
+        // Ordinary scrolling must not switch detents.
+        body.swipeUp()
+        body.swipeUp()
+        XCTAssertTrue(body.exists)
+        XCTAssertEqual(grabber.frame.minY,expandedTop,accuracy:30)
+        capture("04b-bottom-rebound",app)
+        // Return to the top without a long deliberate downward pull.
+        body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.30)).press(forDuration:0.05,thenDragTo:body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.48)))
+        XCTAssertTrue(body.exists)
         // A pull starting inside the scroll content at its top must collapse the panel.
         body.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.25)).press(forDuration:0.1,thenDragTo:app.coordinate(withNormalizedOffset:CGVector(dx:0.5,dy:0.86)))
         expectation(for:collapsed,evaluatedWith:collapsedBody)

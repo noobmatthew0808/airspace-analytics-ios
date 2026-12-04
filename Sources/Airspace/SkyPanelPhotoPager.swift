@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum SkyPanelPhotoPaging {
     static func merge(_ first:[SkyPhotoInfo],_ second:[SkyPhotoInfo])->[SkyPhotoInfo]{
@@ -15,73 +16,155 @@ enum SkyPanelPhotoPaging {
     }
 }
 
-// A stable, clipped photo strip: no TabView creation or image replacement
-// while the aircraft header is morphing. Vertical gestures remain with the
-// parent scroll view, horizontal gestures page only once expanded.
-struct SkyPanelPhotoPager:View {
+// Native horizontal paging, not a simultaneous SwiftUI drag. The outer
+// vertical scroll recognizer waits for this recognizer to reject vertical
+// intent; a horizontal swipe can therefore never translate the parent.
+struct SkyPanelPhotoPager:UIViewRepresentable {
     let items:[SkyPhotoInfo]
     let interactive:Bool
-    @State private var selected=0
-    @State private var displacement:CGFloat=0
-    @State private var horizontal=false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private var index:Int{max(0,min(max(0,items.count-1),selected))}
-    var body:some View{
-        GeometryReader{g in
-            ZStack{
-                SkyColors.card
-                if items.isEmpty {
-                    Image(systemName:"photo").foregroundStyle(SkyColors.dim).accessibilityHidden(true)
-                }else{
-                    HStack(spacing:0){
-                        ForEach(items.indices,id:\.self){i in
-                            let item=items[i]
-                            ZStack{
-                                SkyColors.card
-                                if let url=URL(string:item.large),let thumb=URL(string:item.thumbnail){
-                                    SkyPhotoView(url:url,fallback:thumb,active:i==index || interactive).id(item.link)
-                                }
-                            }.frame(width:g.size.width,height:g.size.height).clipped()
-                                .overlay(alignment:.bottomTrailing){
-                                    Text("© "+item.photographer+" · "+item.source).font(.system(size:8)).lineLimit(1)
-                                        .padding(3).frame(maxWidth:.infinity,alignment:.trailing).background(.black.opacity(0.65)).foregroundStyle(.white)
-                                }
-                                .accessibilityLabel("Aircraft photograph by "+item.photographer).accessibilityHidden(i != index)
+    func makeUIView(context:Context)->SkyNativePhotoPager{
+        let view=SkyNativePhotoPager()
+        view.accessibilityIdentifier="aircraft-photo-gallery"
+        return view
+    }
+    func updateUIView(_ view:SkyNativePhotoPager,context:Context){
+        view.update(items:items,interactive:interactive)
+    }
+    static func dismantleUIView(_ view:SkyNativePhotoPager,coordinator:()){
+        view.cancelLoads()
+    }
+}
+
+final class SkyHorizontalPhotoScroll:UIScrollView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer:UIGestureRecognizer)->Bool{
+        if gestureRecognizer === panGestureRecognizer{
+            let velocity=panGestureRecognizer.velocity(in:self)
+            guard SkyPanelPhotoPaging.isHorizontal(velocity.x,velocity.y) else{return false}
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
+final class SkyNativePhotoPager:UIView,UIScrollViewDelegate {
+    private let pages=SkyHorizontalPhotoScroll()
+    private let dots=UIPageControl()
+    private var images:[UIImageView]=[]
+    private var credits:[UILabel]=[]
+    private var keys:[String]=[]
+    private var loads:[Task<Void,Never>]=[]
+    private var index=0
+    private var lastWidth:CGFloat=0
+    private weak var parentScroll:UIScrollView?
+    override init(frame:CGRect){
+        super.init(frame:frame)
+        clipsToBounds=true
+        pages.isPagingEnabled=true
+        pages.isDirectionalLockEnabled=true
+        pages.alwaysBounceVertical=false
+        pages.showsHorizontalScrollIndicator=false
+        pages.showsVerticalScrollIndicator=false
+        pages.contentInsetAdjustmentBehavior = .never
+        pages.delegate=self
+        addSubview(pages)
+        dots.isUserInteractionEnabled=false
+        dots.hidesForSinglePage=true
+        dots.currentPageIndicatorTintColor = .white
+        dots.pageIndicatorTintColor=UIColor.white.withAlphaComponent(0.45)
+        addSubview(dots)
+        isAccessibilityElement=true
+        accessibilityLabel="Aircraft photographs"
+        accessibilityTraits = [.adjustable]
+    }
+    required init?(coder:NSCoder){fatalError("init(coder:) has not been implemented")}
+    override func didMoveToSuperview(){super.didMoveToSuperview();connectParent()}
+    override func didMoveToWindow(){super.didMoveToWindow();connectParent()}
+    private func connectParent(){
+        var current=superview
+        while let v=current {
+            if let scroll=v as? UIScrollView,scroll !== pages{
+                if parentScroll !== scroll{
+                    parentScroll=scroll
+                    scroll.panGestureRecognizer.require(toFail:pages.panGestureRecognizer)
+                }
+                return
+            }
+            current=v.superview
+        }
+    }
+    func cancelLoads(){loads.forEach{$0.cancel()};loads.removeAll()}
+    func update(items:[SkyPhotoInfo],interactive:Bool){
+        if pages.isScrollEnabled != (interactive && items.count>1){pages.isScrollEnabled=interactive && items.count>1}
+        connectParent()
+        let next=items.map{$0.link+"|"+$0.large+"|"+$0.photographer+"|"+$0.source}
+        guard next != keys else{return}
+        let selectedKey=keys.indices.contains(index) ? keys[index]:nil
+        // Do not rebuild pages in the middle of a horizontal swipe.
+        if pages.isDragging || pages.isDecelerating{return}
+        cancelLoads()
+        images.forEach{$0.removeFromSuperview()};credits.forEach{$0.removeFromSuperview()}
+        images=[];credits=[];keys=next
+        index=selectedKey.flatMap{next.firstIndex(of:$0)} ?? min(index,max(0,items.count-1))
+        for item in items{
+            let image=UIImageView()
+            image.contentMode = .scaleAspectFill
+            image.clipsToBounds=true
+            image.backgroundColor=UIColor(white:0.14,alpha:1)
+            let credit=UILabel()
+            credit.text="© "+item.photographer+" · "+item.source+"  "
+            credit.font = .systemFont(ofSize:8)
+            credit.textColor = .white
+            credit.backgroundColor=UIColor.black.withAlphaComponent(0.65)
+            credit.textAlignment = .right
+            credit.lineBreakMode = .byTruncatingTail
+            pages.addSubview(image);pages.addSubview(credit)
+            images.append(image);credits.append(credit)
+            if let thumb=URL(string:item.thumbnail){
+                image.image=SkyPhotoImages.shared.cachedImage(thumb)
+                let large=URL(string:item.large) ?? thumb
+                if let cached=SkyPhotoImages.shared.cachedImage(large){image.image=cached}
+                else{
+                    loads.append(Task{[weak image] in
+                        let loaded=await SkyPhotoImages.shared.image(large)
+                        if Task.isCancelled{return}
+                        if let loaded{image?.image=loaded}
+                        else if image?.image==nil{
+                            let fallback=await SkyPhotoImages.shared.image(thumb)
+                            if !Task.isCancelled{image?.image=fallback}
                         }
-                    }.offset(x:-CGFloat(index)*g.size.width+displacement)
-                        .frame(width:g.size.width,height:g.size.height,alignment:.leading).clipped()
-                    if interactive && items.count>1{
-                        HStack(spacing:5){
-                            ForEach(items.indices,id:\.self){i in
-                                Circle().fill(i==index ? Color.white:Color.white.opacity(0.4)).frame(width:6,height:6)
-                            }
-                        }.padding(6).background(.black.opacity(0.4),in:Capsule()).frame(maxHeight:.infinity,alignment:.bottom).padding(.bottom,17)
-                            .allowsHitTesting(false).accessibilityHidden(true)
-                    }
+                    })
                 }
-            }.contentShape(Rectangle())
-                .simultaneousGesture(DragGesture(minimumDistance:14,coordinateSpace:.local).onChanged{v in
-                    guard interactive,items.count>1 else{return}
-                    if !horizontal{guard SkyPanelPhotoPaging.isHorizontal(v.translation.width,v.translation.height) else{return};horizontal=true}
-                    let x=v.translation.width
-                    displacement=(index==0 && x>0 || index==items.count-1 && x<0) ? x*0.25:x
-                }.onEnded{v in
-                    guard horizontal else{return}
-                    horizontal=false
-                    let target=SkyPanelPhotoPaging.destination(index:index,count:items.count,width:g.size.width,translation:v.translation.width,predicted:v.predictedEndTranslation.width)
-                    withAnimation(reduceMotion ? .easeOut(duration:0.12):.spring(response:0.32,dampingFraction:0.94)){selected=target;displacement=0}
-                },including:interactive ? .all:.none)
-                .accessibilityElement(children:.contain).accessibilityIdentifier("aircraft-photo-gallery")
-                .accessibilityValue(items.isEmpty ? "No photograph":"\(index+1) of \(items.count)")
-                .accessibilityAdjustableAction{direction in
-                    guard interactive else{return}
-                    switch direction{
-                    case .increment:selected=min(max(0,items.count-1),index+1)
-                    case .decrement:selected=max(0,index-1)
-                    @unknown default:break
-                    }
-                }
-        }.onChange(of:interactive){_,active in if !active{horizontal=false;displacement=0}}
-         .onChange(of:items.count){_,_ in selected=index}
+            }
+        }
+        dots.numberOfPages=items.count
+        dots.currentPage=index
+        accessibilityValue=items.isEmpty ? "No photograph":"\(index+1) of \(items.count)"
+        lastWidth=0
+        setNeedsLayout()
+    }
+    override func layoutSubviews(){
+        super.layoutSubviews()
+        let w=bounds.width,h=bounds.height
+        guard w>0,h>0 else{return}
+        pages.frame=bounds
+        let size=CGSize(width:w*CGFloat(images.count),height:h)
+        if pages.contentSize != size{pages.contentSize=size}
+        for i in images.indices{
+            images[i].frame=CGRect(x:CGFloat(i)*w,y:0,width:w,height:h)
+            credits[i].frame=CGRect(x:CGFloat(i)*w,y:max(0,h-14),width:w,height:14)
+        }
+        dots.frame=CGRect(x:0,y:max(0,h-43),width:w,height:29)
+        if lastWidth != w{lastWidth=w;pages.setContentOffset(CGPoint(x:CGFloat(index)*w,y:0),animated:false)}
+    }
+    func scrollViewDidScroll(_ scrollView:UIScrollView){
+        guard bounds.width>0,!images.isEmpty else{return}
+        let next=max(0,min(images.count-1,Int((scrollView.contentOffset.x/bounds.width).rounded())))
+        if next != index{index=next;dots.currentPage=next;accessibilityValue="\(next+1) of \(images.count)"}
+    }
+    override func accessibilityIncrement(){go(to:index+1)}
+    override func accessibilityDecrement(){go(to:index-1)}
+    private func go(to value:Int){
+        guard pages.isScrollEnabled,!images.isEmpty else{return}
+        let next=max(0,min(images.count-1,value))
+        pages.setContentOffset(CGPoint(x:CGFloat(next)*bounds.width,y:0),animated:true)
     }
 }
