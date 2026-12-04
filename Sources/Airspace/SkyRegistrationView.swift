@@ -91,10 +91,19 @@ struct SkyRegistrationView:View {
         defer{galleryLoading=false}
         if let photo,let initial=SkyPhotoInfo.local(photo){gallery=[initial]}
         guard allowExternalPhotos else{return}
-        let items=await SkyPhotoLookup.shared.gallery(a.id,registration:registration)
-        guard !Task.isCancelled else{return}
+        mergePhotos(SkyPhotoInfo.skylinkGallery(identity))
+        if !analytics.isEmpty,let response=try? await LocalAPI.shared.json(analytics,"/api/aircraft/identity",["hex":a.id,"registration":a.registration ?? string(metadata["registration"]) ?? ""]),!Task.isCancelled,let row=response["aircraft"] as? [String:Any]{
+            mergePhotos(SkyPhotoInfo.skylinkGallery(row))
+        }
+        if gallery.count<3 {
+            let items=await SkyPhotoLookup.shared.gallery(a.id,registration:registration)
+            guard !Task.isCancelled else{return}
+            mergePhotos(items)
+        }
+    }
+    private func mergePhotos(_ items:[SkyPhotoInfo]){
         var seen=Set(gallery.map(\.link))
-        gallery=Array((gallery+items.filter{seen.insert($0.link).inserted}).prefix(3))
+        gallery=Array((gallery+items.filter{seen.insert($0.link).inserted}).prefix(12))
     }
     private func interval(_ row:[String:Any])->SkyReplayInterval?{
         if let start=number(row["best_session_start"]),let end=number(row["best_session_end"]),end>start,end-start<=86401{return .init(start:Date(timeIntervalSince1970:start),end:Date(timeIntervalSince1970:end),live:false)}

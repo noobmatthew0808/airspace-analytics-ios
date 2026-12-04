@@ -18,6 +18,12 @@ struct SkyPhotoInfo:Sendable {
         guard let thumb=https(row["thumbnail_url"]),let link=https(row["photo_link"]),let credit=string(row["photographer"]) else{return nil}
         return .init(thumbnail:thumb,large:https(row["large_url"]) ?? https(row["thumbnail_large_url"]) ?? thumb,link:link,photographer:credit)
     }
+    static func skylinkGallery(_ row:[String:Any])->[SkyPhotoInfo]{
+        (row["skylink_photos"] as? [[String:Any]] ?? []).compactMap{item in
+            guard let image=https(item["image"]),let link=https(item["link"]),let credit=string(item["photographer"]) else{return nil}
+            return .init(thumbnail:image,large:image,link:link,photographer:credit,source:"airport-data.com")
+        }
+    }
     static func parse(_ json:[String:Any])->SkyPhotoInfo? {parseGallery(json).first}
     static func parseGallery(_ json:[String:Any])->[SkyPhotoInfo] {
         (json["photos"] as? [[String:Any]] ?? []).compactMap{p in

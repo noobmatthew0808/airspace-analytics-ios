@@ -189,6 +189,12 @@ final class CoreTests:XCTestCase {
         let items=(1...3).map{i -> [String:Any] in ["thumbnail":["src":"https://example.com/\(i).jpg"],"link":"https://example.com/photo/\(i)","photographer":"Test"]}
         XCTAssertEqual(SkyPhotoInfo.parseGallery(["photos":items]).count,3)
     }
+    func testSkyLinkPhotoGallery(){
+        let data:[String:Any]=["skylink_photos":[["image":"https://image.airport-data.com/1.jpg","link":"https://airport-data.com/photo/1","photographer":"Example"],["image":"https://image.airport-data.com/2.jpg","link":"https://airport-data.com/photo/2","photographer":"Example 2"]]]
+        let items=SkyPhotoInfo.skylinkGallery(data)
+        XCTAssertEqual(items.count,2)
+        XCTAssertEqual(items.first?.source,"airport-data.com")
+    }
     func testHeaderMorphFrames(){
         let c=SkyHeaderFrames.make(width:360,progress:0)
         let m=SkyHeaderFrames.make(width:360,progress:0.5)
